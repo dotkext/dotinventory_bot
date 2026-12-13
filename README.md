@@ -1,0 +1,225 @@
+# dotInventory
+
+Telegram bot **@dotinventory_bot** for a small inventory of things, where every
+item photo has its background removed locally. Items live in
+[Trilium](https://triliumnotes.org) under `Workshop/Inventory`.
+
+Send a photo, get a transparent PNG. `/add` stores a named item with an
+optional photo, `/list` browses the inventory, `/details` shows one item with
+its picture, and `/edit` changes its title, brand or notes.
+
+## What it does
+
+- **Background removal** with the `withoutbg` open-weights ONNX model, on the
+  bot's own machine. No API key, no per-image cost, no upload to a third party.
+- **Inventory in Trilium** through its ETAPI. Each item is a child note of the
+  inventory note, so the existing table view keeps working: the note title is
+  the `Title` column and a `brand` label is the `brand` column.
+- **Transparent cutouts** stored as image attachments on the item note.
+- **Commands** with inline keyboards, not a wall of text.
+
+## Commands
+
+| Command | What happens |
+| --- | --- |
+| *(send a photo)* | Background is removed; the preview and the transparent PNG come back, nothing is stored |
+| `/add` | Asks for the name, then the brand, then an optional photo. The photo is cut out and stored with the item |
+| `/list` | Paged list of items; tap one for details and the photo |
+| `/details [name]` | Details for one item; without a name it shows the picker |
+| `/edit [name]` | Menu to change the title, the brand or the notes; the current value is shown |
+| `/skip` | In the add flow: skip the brand, or store the item without a photo |
+| `/cancel` | Abandon whatever the bot is asking for |
+
+Items are added with `inventoryItem` and `brand` labels, so a Trilium table
+collection on the inventory note renders them as rows.
+
+## Architecture
+
+Three layers, each usable on its own:
+
+```
+dotinventory/            imaging core: model, encoding, previews. No Telegram.
+dotinventory/inventory.py  item model + the InventoryService contract
+dotinventory/trilium/    ETAPI client and the Trilium inventory
+dotinventory/telegram/   commands, flows, keyboards. No Trilium.
+run_bot.py               wiring: env -> model + inventory + bot
+```
+
+The Telegram layer talks to two protocols (`dotinventory.ports.ImageProcessor`
+and `dotinventory.inventory.InventoryService`), so either side can be swapped:
+another storage backend, another background remover, or no model at all in
+tests.
+
+### Use the cutout in any Python project
+
+```python
+from dotinventory import BackgroundRemover
+
+remover = BackgroundRemover()
+remover.warmup()                       # downloads the weights once
+result = remover.process(open("photo.jpg", "rb").read())
+open("cutout.png", "wb").write(result.data)
+print(result.width, result.height, result.subject_ratio)
+```
+
+### Mount the flows into an existing python-telegram-bot app
+
+```python
+from telegram.ext import ApplicationBuilder
+from dotinventory import BackgroundRemover
+from dotinventory.telegram import BotOptions, register_handlers
+from dotinventory.trilium import build_inventory
+
+inventory = build_inventory()          # None when Trilium is not configured
+app = ApplicationBuilder().token("...").build()
+register_handlers(
+    app,
+    BackgroundRemover(),
+    inventory,
+    BotOptions(group=-1, start_command=None, help_command=None),
+)
+```
+
+`start_command=None` (and the other command names) avoids clashing with the
+host bot; `group=-1` runs these handlers before the host's own ones.
+
+## Setup
+
+### 1. Trilium
+
+1. In Trilium, open **Options → ETAPI → Create new token** and copy it.
+2. Make sure the note tree has `Workshop` with an `Inventory` child. It is
+   created automatically on first use, as a table collection, if missing.
+   The table shows the **Title** and **brand** columns.
+3. For a self-signed certificate set `TRILIUM_VERIFY_TLS=0`.
+
+The bot talks to `{TRILIUM_URL}/etapi`; check it with:
+
+```bash
+curl -s "$TRILIUM_URL/etapi/app-info" -H "Authorization: $TRILIUM_TOKEN"
+```
+
+### 2. Telegram
+
+Talk to [@BotFather](https://t.me/BotFather), create the bot named
+`dotInventory` with username `dotinventory_bot`, and copy the token.
+
+### 3. Run locally
+
+```powershell
+cd F:\Workspace\python\bg-remover-bot
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+Copy-Item .env.example .env
+notepad .env          # TELEGRAM_BOT_TOKEN and TRILIUM_TOKEN
+.\.venv\Scripts\python.exe run_bot.py
+```
+
+The first start loads the ~430 MB model (cached in `HF_HOME`), then logs
+`Bot @dotinventory_bot is up.` Send `/start`.
+
+To check the imaging side without Telegram:
+
+```powershell
+.\.venv\Scripts\python.exe run_bot.py --selftest
+.\.venv\Scripts\python.exe run_bot.py --selftest .\photo.jpg
+```
+
+## Docker
+
+The published image is `ghcr.io/dotkext/dotinventory_bot`. The default
+`docker-compose.yml` pulls it and keeps the model in a named volume:
+
+```bash
+cp .env.example .env      # fill in both tokens
+docker compose pull
+docker compose up -d
+docker compose logs -f
+```
+
+Build from this checkout instead:
+
+```bash
+docker compose up -d --build
+```
+
+To bake the model into the image (instant first start, +430 MB):
+
+```bash
+docker build --build-arg PREFETCH_MODEL=1 -t dotinventory-bot .
+```
+
+The container runs as an unprivileged user, and the cache lives on
+`/data/huggingface`.
+
+## Branches and deployment
+
+- **`development`** — default branch, where work lands. Every push runs
+  `.github/workflows/ci.yml`: install, compile, `ruff`, unit tests.
+- **`production`** — deployment branch. Every push runs the tests, then builds
+  the image and pushes `ghcr.io/dotkext/dotinventory_bot` with the tags
+  `latest`, `production`, `sha-<short>` (and semver tags for `v*` tags).
+- Manual runs: **Actions → Publish image → Run workflow**.
+
+Promote a release:
+
+```bash
+git checkout production
+git merge --ff-only development
+git push origin production
+```
+
+The package is private like the repository. To let a server pull it, either log
+in once with a token that has `read:packages`, or make the package public under
+**Package settings → Change visibility**.
+
+## Configuration
+
+Everything is read from `.env` or the environment.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `TELEGRAM_BOT_TOKEN` | – | BotFather token (required) |
+| `TRILIUM_URL` | `http://localhost:8080` | Trilium base URL |
+| `TRILIUM_TOKEN` | – | ETAPI token from Options → ETAPI |
+| `TRILIUM_INVENTORY_PATH` | `Workshop/Inventory` | Where items live; created if missing |
+| `TRILIUM_INVENTORY_NOTE_ID` | – | Pin the inventory note and skip path lookup |
+| `TRILIUM_VERIFY_TLS` | `1` | `0` for self-signed certificates |
+| `TRILIUM_TIMEOUT_S` | `20` | ETAPI timeout |
+| `ALLOWED_USER_IDS` | empty | Comma-separated ids; empty means anyone |
+| `MAX_CONCURRENT` | `2` | Images processed in parallel |
+| `MAX_INPUT_MB` | `20` | Upload cap (Telegram bots cannot fetch more) |
+| `MAX_SIDE` | `4096` | Longest side fed to the model |
+| `MAX_OUTPUT_MB` | `49` | Cap for a returned file |
+| `SEND_PREVIEW` | `1` | Also send a flattened preview |
+| `INFER_TIMEOUT_S` | `180` | Give up on one image after this |
+| `ASK_BRAND` | `1` | Ask for a brand during `/add` |
+| `PAGE_SIZE` | `12` | Items per `/list` page |
+| `LOG_LEVEL` | `INFO` | Logging level |
+| `ONNX_PROVIDERS` | – | e.g. `CUDAExecutionProvider` |
+| `WITHOUTBG_MODEL_PATH` | – | Use a local ONNX file |
+
+## Tests
+
+```bash
+python -m unittest discover -s tests -t . -v   # everything except the model
+RUN_MODEL_TESTS=1 python -m unittest tests.test_pipeline -v
+ruff check .
+```
+
+The suite runs the Telegram flows against a fake Bot API, an in-memory
+inventory and a stub processor, so it needs no token, no model and no network.
+`tests/test_pipeline.py` is the only test that loads the real weights, and it is
+skipped unless `RUN_MODEL_TESTS=1`.
+
+## Notes and limits
+
+- Telegram strips transparency from photos, so cutouts are sent as documents;
+  the preview exists only so you can see the result inline.
+- Listing uses the `#inventoryItem` label. Rows added by hand in Trilium
+  without that label will not show up in `/list` — add the label to import
+  existing rows.
+- The model works at 448×448 internally; the mask is upscaled to the original
+  size, so very large photos gain sharpness, not detail. Edges of hair and fur
+  are the weak spot of the open model.
+- One background-removal process handles `MAX_CONCURRENT` images; each one is
+  CPU-bound for a few seconds.

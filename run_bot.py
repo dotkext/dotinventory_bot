@@ -12,7 +12,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 from telegram import Update
 
-from dotinventory import BackgroundRemover, RemoverConfig
+from dotinventory import BackgroundRemover, RemoverConfig, __version__
 from dotinventory.telegram import BOT_NAME, BotOptions, build_application
 from dotinventory.trilium import build_inventory
 
@@ -62,9 +62,12 @@ def main(argv: list[str] | None = None) -> int:
     if inventory is None:
         LOG.warning("Trilium is not configured; /add, /list, /details and /edit are disabled.")
 
+    build = (os.environ.get("DOTINVENTORY_BUILD") or "dev")[:7]
     LOG.info(
-        "%s starting: concurrency=%d max_input=%gMB preview=%s inventory=%s",
+        "%s %s (%s) starting: concurrency=%d max_input=%gMB preview=%s inventory=%s",
         BOT_NAME,
+        __version__,
+        build,
         options.max_concurrent,
         options.max_input_mb,
         options.send_preview,

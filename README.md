@@ -245,6 +245,21 @@ inventory and a stub processor, so it needs no token, no model and no network.
 `tests/test_pipeline.py` is the only test that loads the real weights, and it is
 skipped unless `RUN_MODEL_TESTS=1`.
 
+## Troubleshooting
+
+- **`/list` misses rows** — run `python scripts/check_inventory.py`. It prints the
+  resolved `Workshop/Inventory` note, every child note and what `/list` would
+  show. Rows in a saved-search note are not child notes and cannot be listed.
+- **Is the container on the current build?** The startup log line ends with the
+  version and short commit, for example
+  `dotInventory 0.1.0 (595f883) starting: ...`. Update with
+  `docker compose pull && docker compose up -d`.
+- **`HTTP 401` from Trilium** — the ETAPI token is wrong or expired
+  (`TRILIUM_TOKEN`).
+- **`Could not reach Trilium`** — wrong URL or network; inside Docker the
+  default is `http://trilium:8080`, from the host it is
+  `http://localhost:5007`.
+
 ## Notes and limits
 
 - Telegram strips transparency from photos, so cutouts are sent as documents;

@@ -1,0 +1,33 @@
+# dotInventory, the default way to run it.
+#
+#   cp .env.example .env   # then fill in TELEGRAM_BOT_TOKEN and TRILIUM_TOKEN
+#   docker compose up -d
+#
+# Pulls the image published by CI on every push to `production`. Use
+# `docker compose up -d --build` to build from this checkout instead.
+services:
+  bot:
+    image: ghcr.io/dotkext/dotinventory_bot:latest
+    build:
+      context: .
+    container_name: dotinventory-bot
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HF_HOME: /data/huggingface
+      HF_HUB_DISABLE_SYMLINKS_WARNING: "1"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      # Keeps the downloaded model between restarts (~430 MB).
+      - model-cache:/data/huggingface
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  model-cache:

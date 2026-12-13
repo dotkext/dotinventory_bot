@@ -1,0 +1,13 @@
+.venv/
+.git/
+.github/
+__pycache__/
+*.pyc
+*.pyo
+.env
+tests/
+selftest-out.*
+README.md
+*.md
+.pytest_cache/
+.ruff_cache/

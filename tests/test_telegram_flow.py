@@ -1,9 +1,11 @@
 import unittest
+from types import SimpleNamespace
 
-from telegram import File
+from telegram import BotCommand, File
 from telegram.ext import ApplicationBuilder
 
-from dotinventory.telegram import BotOptions, register_handlers
+from dotinventory.telegram import BotOptions, command_menu, register_handlers
+from dotinventory.telegram.app import _sync_commands
 from dotinventory.trilium import TriliumError
 from tests.fakes import (
     FakeBot,
@@ -139,6 +141,34 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         # The refreshed details follow the confirmation, brand included.
         self.assertTrue(any("Bosch" in message["text"] for message in self.bot.messages[1:]))
 
+    async def test_help_shows_an_action_menu(self):
+        await self.send(text_update(self.bot, "/help"))
+
+        markup = self.bot.last_message["reply_markup"]
+        callbacks = [button.callback_data for row in markup.inline_keyboard for button in row]
+        self.assertEqual(
+            callbacks,
+            [
+                "inv:menu:add",
+                "inv:menu:list",
+                "inv:menu:details",
+                "inv:menu:edit",
+                "inv:menu:delete",
+            ],
+        )
+
+    async def test_help_list_button_opens_the_picker(self):
+        self.inventory.seed("Drill")
+        await self.send(text_update(self.bot, "/help"))
+        await self.send(callback_update(self.bot, "inv:menu:list"))
+        self.assertIn("Inventory", self.bot.edits[-1]["text"])
+
+    async def test_help_add_button_starts_the_flow(self):
+        await self.send(text_update(self.bot, "/help"))
+        await self.send(callback_update(self.bot, "inv:menu:add"))
+        await self.send(text_update(self.bot, "Lamp"))
+        self.assertIn("photo", self.bot.last_message["text"])
+
     async def test_prompts_are_deleted_once_answered(self):
         await self.send(text_update(self.bot, "/add"))
         name_prompt = self.bot.last_message["message_id"]
@@ -217,6 +247,47 @@ class FailureTests(unittest.IsolatedAsyncioTestCase):
         await handler.callback(update, context_for(app, update))
 
         self.assertIn("Could not reach Trilium", bot.last_message["text"])
+
+
+class _CommandBot:
+    def __init__(self, current):
+        self.current = list(current)
+        self.set_calls = []
+
+    async def get_my_commands(self):
+        return [BotCommand(name, description) for name, description in self.current]
+
+    async def set_my_commands(self, commands):
+        self.set_calls.append([(item.command, item.description) for item in commands])
+
+
+class CommandMenuTests(unittest.IsolatedAsyncioTestCase):
+    async def test_menu_covers_every_enabled_command(self):
+        names = [name for name, _ in command_menu(BotOptions())]
+        self.assertEqual(
+            names,
+            ["start", "help", "add", "list", "details", "edit", "delete", "cancel", "skip"],
+        )
+        self.assertEqual(command_menu(BotOptions(edit_command=None))[5][0], "delete")
+
+    async def test_menu_is_sent_when_it_differs(self):
+        bot = _CommandBot([])
+        await _sync_commands(SimpleNamespace(bot=bot), BotOptions())
+
+        self.assertEqual(len(bot.set_calls), 1)
+        self.assertEqual(bot.set_calls[0][0], ("start", "Start the bot"))
+
+    async def test_menu_is_left_alone_when_identical(self):
+        bot = _CommandBot(command_menu(BotOptions()))
+        await _sync_commands(SimpleNamespace(bot=bot), BotOptions())
+
+        self.assertEqual(bot.set_calls, [])
+
+    async def test_registration_can_be_disabled(self):
+        bot = _CommandBot([])
+        await _sync_commands(SimpleNamespace(bot=bot), BotOptions(register_commands=False))
+
+        self.assertEqual(bot.set_calls, [])
 
 
 class AccessTests(unittest.IsolatedAsyncioTestCase):

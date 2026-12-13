@@ -138,13 +138,65 @@ class InventoryHandlers:
         if await self._denied(update):
             return
         await update.effective_message.reply_text(
-            render(
-                self.texts.help,
-                concurrency=self.options.max_concurrent,
-                max_mb=self.options.max_input_mb,
-            ),
+            self._help_text(),
             parse_mode=ParseMode.HTML,
+            reply_markup=self._help_keyboard(),
             disable_web_page_preview=True,
+        )
+
+    def _help_text(self) -> str:
+        return render(
+            self.texts.help,
+            concurrency=self.options.max_concurrent,
+            max_mb=self.options.max_input_mb,
+        )
+
+    def _help_keyboard(self) -> InlineKeyboardMarkup | None:
+        if self.inventory is None:
+            return None
+        rows = [
+            [
+                InlineKeyboardButton(
+                    self.texts.btn_add, callback_data=f"{CALLBACK_PREFIX}:menu:add"
+                ),
+                InlineKeyboardButton(
+                    self.texts.btn_list, callback_data=f"{CALLBACK_PREFIX}:menu:list"
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    self.texts.btn_details, callback_data=f"{CALLBACK_PREFIX}:menu:details"
+                ),
+                InlineKeyboardButton(
+                    self.texts.btn_edit, callback_data=f"{CALLBACK_PREFIX}:menu:edit"
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    self.texts.btn_delete, callback_data=f"{CALLBACK_PREFIX}:menu:delete"
+                )
+            ],
+        ]
+        return InlineKeyboardMarkup(rows)
+
+    async def _menu_action(
+        self, context: ContextTypes.DEFAULT_TYPE, query, choice: str
+    ) -> None:
+        if choice == "add":
+            if self.inventory is None:
+                await query.edit_message_text(self.texts.inventory_unavailable)
+                return
+            flow = _AddFlow(stage="name")
+            self._pending[query.message.chat_id] = flow
+            sent = await query.edit_message_text(self.texts.add_name_prompt)
+            flow.prompt_ids.append(sent.message_id)
+            return
+        if choice in {"list", "details", "edit", "delete"}:
+            mode = {"list": "view", "details": "view", "edit": "edit", "delete": "delete"}[choice]
+            await self._show_page(context, query, mode, 0)
+            return
+        await query.edit_message_text(
+            self._help_text(), parse_mode=ParseMode.HTML, reply_markup=self._help_keyboard()
         )
 
     async def cmd_cancel(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -568,6 +620,8 @@ class InventoryHandlers:
                 await self._open_delete_confirm(query, parts[2])
             elif action == "delyes":
                 await self._perform_delete(query, parts[2])
+            elif action == "menu":
+                await self._menu_action(context, query, parts[2])
             elif action == "cancel":
                 self._pending.pop(query.message.chat_id, None)
                 await query.edit_message_text(self.texts.cancel_done)

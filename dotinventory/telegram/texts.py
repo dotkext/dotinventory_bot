@@ -90,6 +90,9 @@ class Texts:
     )
     unchanged: str = "Nothing changed."
 
+    btn_add: str = "➕ Add item"
+    btn_list: str = "📋 List items"
+    btn_details: str = "🔎 Details"
     btn_edit: str = "✏️ Edit"
     btn_open: str = "🔗 Open in Trilium"
     btn_delete: str = "🗑 Delete"

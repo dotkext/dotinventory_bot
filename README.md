@@ -34,6 +34,9 @@ its picture, and `/edit` changes its title, brand or notes.
 Items are added with `inventoryItem` and `brand` labels, so a Trilium table
 collection on the inventory note renders them as rows.
 
+On startup the bot publishes its command list to Telegram, so typing `/` lists
+them; `/help` adds buttons for Add, List, Details, Edit and Delete.
+
 ## Architecture
 
 Three layers, each usable on its own:
@@ -229,6 +232,7 @@ Compose file passes the environment through, so production never needs a file.
 | `INFER_TIMEOUT_S` | `180` | Give up on one image after this |
 | `ASK_BRAND` | `1` | Ask for a brand during `/add` |
 | `PAGE_SIZE` | `12` | Items per `/list` page |
+| `REGISTER_COMMANDS` | `1` | Publish the command list to Telegram's slash menu |
 | `LOG_LEVEL` | `INFO` | Logging level |
 | `ONNX_PROVIDERS` | – | e.g. `CUDAExecutionProvider` |
 | `WITHOUTBG_MODEL_PATH` | – | Use a local ONNX file |

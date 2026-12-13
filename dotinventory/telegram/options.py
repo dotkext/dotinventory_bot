@@ -37,6 +37,8 @@ class BotOptions:
 
     brand_prompt: bool = True
     page_size: int = 12
+    register_commands: bool = True
+    """Publish the command list to Telegram so it shows in the slash menu."""
 
     filename_template: str = "{stem}-no-bg.{ext}"
     preview_max_side: int = PREVIEW_MAX_SIDE
@@ -56,6 +58,7 @@ class BotOptions:
             allowed_users=env_ids(env, "ALLOWED_USER_IDS"),
             brand_prompt=env_bool(env, "ASK_BRAND", True),
             page_size=env_int(env, "PAGE_SIZE", 12, minimum=1),
+            register_commands=env_bool(env, "REGISTER_COMMANDS", True),
             start_command=env_str(env, "START_COMMAND", "start") or None,
             help_command=env_str(env, "HELP_COMMAND", "help") or None,
             add_command=env_str(env, "ADD_COMMAND", "add") or None,

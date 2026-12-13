@@ -132,6 +132,8 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         await self.send(text_update(self.bot, "Bosch"))
         self.assertEqual(self.inventory.get_item(item.note_id).brand, "Bosch")
         self.assertTrue(any("Updated" in message["text"] for message in self.bot.messages))
+        # The refreshed details follow the confirmation, brand included.
+        self.assertTrue(any("Bosch" in message["text"] for message in self.bot.messages[1:]))
 
     async def test_details_command_accepts_a_name(self):
         item = self.inventory.seed("Drill", "Makita", image=cutout_png())

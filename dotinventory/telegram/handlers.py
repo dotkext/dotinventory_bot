@@ -249,7 +249,7 @@ class InventoryHandlers:
             else:
                 await message.reply_text(self.texts.add_image_expected)
             return
-        await self._take_edit_value(message, pending)
+        await self._take_edit_value(message, context, pending)
 
     async def _take_name(self, message: Message, pending: _AddFlow) -> None:
         name = (message.text or "").strip()
@@ -469,7 +469,7 @@ class InventoryHandlers:
 
     async def on_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         query = update.callback_query
-        if query is None:
+        if query is None or query.message is None:
             return
         if not self._allowed(update):
             await query.answer(self.texts.private, show_alert=True)
@@ -555,7 +555,9 @@ class InventoryHandlers:
             ),
         )
 
-    async def _take_edit_value(self, message: Message, flow: _EditFlow) -> None:
+    async def _take_edit_value(
+        self, message: Message, context: ContextTypes.DEFAULT_TYPE, flow: _EditFlow
+    ) -> None:
         assert self.inventory is not None
         value = (message.text or "").strip()
         update: dict[str, str] = {}
@@ -589,7 +591,7 @@ class InventoryHandlers:
         await message.reply_text(
             render(self.texts.updated, name=html.escape(item.name)), parse_mode=ParseMode.HTML
         )
-        await self._send_details(context=None, chat_id=message.chat_id, item=item)
+        await self._send_details(context, message.chat_id, item)
 
     # -- rendering --------------------------------------------------------- #
 

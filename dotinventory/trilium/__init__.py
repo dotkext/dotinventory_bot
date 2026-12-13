@@ -3,7 +3,14 @@
 from __future__ import annotations
 
 from .client import TriliumClient, TriliumConfig, TriliumError, TriliumNotFound
-from .inventory import TriliumInventory, parse_added, parse_notes, render_content
+from .inventory import (
+    TriliumInventory,
+    image_figure,
+    parse_added,
+    parse_figure,
+    parse_notes,
+    render_content,
+)
 
 __all__ = [
     "TriliumClient",
@@ -12,7 +19,9 @@ __all__ = [
     "TriliumNotFound",
     "TriliumInventory",
     "build_inventory",
+    "image_figure",
     "parse_added",
+    "parse_figure",
     "parse_notes",
     "render_content",
 ]

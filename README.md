@@ -23,7 +23,7 @@ its picture, and `/edit` changes its title, brand or notes.
 | Command | What happens |
 | --- | --- |
 | *(send a photo)* | Background is removed; the preview and the transparent PNG come back, nothing is stored |
-| `/add` | Asks for the name, then the brand, then an optional photo. The photo is cut out and stored with the item |
+| `/add` | Asks for the name, then an optional photo, then the brand. The photo is cut out and stored with the item |
 | `/list` | Paged list of items; tap one for details and the photo |
 | `/details [name]` | Details for one item; without a name it shows the picker |
 | `/edit [name]` | Menu to change the title, the brand or the notes; the current value is shown |

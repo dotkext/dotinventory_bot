@@ -13,6 +13,7 @@ import logging
 import re
 import threading
 from datetime import datetime
+from urllib.parse import quote
 
 from ..errors import ProcessingError
 from ..inventory import DuplicateItem, InventoryImage, InventoryItem, ItemNotFound
@@ -23,15 +24,30 @@ LOG = logging.getLogger(__name__)
 ITEM_LABEL = "inventoryItem"
 MARKER = "<!-- dotinventory:notes -->"
 _DATE_RE = re.compile(r"Added:</b>\s*([^<]+)")
+_FIGURE_RE = re.compile(r'<figure class="image">.*?</figure>', re.DOTALL)
 
 
 def _now() -> str:
     return datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
 
 
-def render_content(added: str, notes: str) -> str:
+def render_content(added: str, notes: str, figure: str = "") -> str:
     lines = "".join(f"<p>{html.escape(line)}</p>" for line in notes.splitlines() if line.strip())
-    return f"<p><b>Added:</b> {html.escape(added)}</p>\n{MARKER}\n{lines or '<p></p>'}"
+    body = f"<p><b>Added:</b> {html.escape(added)}</p>\n{MARKER}\n{lines or '<p></p>'}"
+    return f"{body}\n{figure}" if figure else body
+
+
+def image_figure(attachment_id: str, title: str) -> str:
+    """The same figure markup Trilium writes when an image is pasted in."""
+    return (
+        f'<figure class="image"><img src="api/attachments/{attachment_id}/image/'
+        f'{quote(title)}"></figure>'
+    )
+
+
+def parse_figure(content: str) -> str:
+    match = _FIGURE_RE.search(content)
+    return match.group(0) if match else ""
 
 
 def parse_notes(content: str) -> str:
@@ -213,14 +229,26 @@ class TriliumInventory:
             raise DuplicateItem(f"An item called “{name}” already exists.")
 
         root = self._root()
-        note = self.client.create_note(root, name, content=render_content(_now(), notes))
+        added = _now()
+        note = self.client.create_note(root, name, content=render_content(added, notes))
         note_id = note["noteId"]
 
-        self.client.create_label(note_id, ITEM_LABEL)
-        if brand.strip():
-            self.client.create_label(note_id, self.brand_field, brand.strip())
-        if image:
-            self._attach(note_id, image, mime, name)
+        try:
+            self.client.create_label(note_id, ITEM_LABEL)
+            if brand.strip():
+                self.client.create_label(note_id, self.brand_field, brand.strip())
+            if image:
+                attachment_id, title = self._attach(note_id, image, mime, name)
+                self.client.set_note_content(
+                    note_id, render_content(added, notes, image_figure(attachment_id, title))
+                )
+        except Exception:
+            # Do not leave a half-made item behind when a later call fails.
+            try:
+                self.client.delete_note(note_id)
+            except TriliumError:
+                LOG.warning("Could not clean up the failed item %s", note_id)
+            raise
         return self.get_item(note_id)
 
     def update_item(
@@ -247,7 +275,9 @@ class TriliumInventory:
         if notes is not None:
             content = self.client.note_content(note_id)
             added = parse_added(content) or _now()
-            self.client.set_note_content(note_id, render_content(added, notes))
+            self.client.set_note_content(
+                note_id, render_content(added, notes, parse_figure(content))
+            )
 
         return self.get_item(note_id)
 
@@ -272,12 +302,12 @@ class TriliumInventory:
         else:
             self.client.create_label(note["noteId"], name, value)
 
-    def _attach(self, note_id: str, image: bytes, mime: str, name: str) -> None:
+    def _attach(self, note_id: str, image: bytes, mime: str, name: str) -> tuple[str, str]:
         extension = {"image/png": "png", "image/webp": "webp", "image/jpeg": "jpg"}.get(
             mime, "png"
         )
         safe = re.sub(r"[^A-Za-z0-9._ -]+", "", name).strip() or "item"
-        attachment = self.client.create_attachment(
-            note_id, f"{safe}.{extension}", mime, role="image"
-        )
+        title = f"{safe}.{extension}"
+        attachment = self.client.create_attachment(note_id, title, mime, role="image")
         self.client.upload_attachment(attachment["attachmentId"], image)
+        return attachment["attachmentId"], title

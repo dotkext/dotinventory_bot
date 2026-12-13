@@ -92,6 +92,15 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(upload["kwargs"]["data"], b"\x89PNG binary")
         self.assertEqual(upload["kwargs"]["headers"]["Content-Type"], "application/octet-stream")
 
+    def test_note_content_is_sent_as_plain_text(self):
+        session = FakeSession({("PUT", "/notes/n1/content"): FakeResponse(204)})
+        client = TriliumClient(_config(), session=session)
+        client.set_note_content("n1", "<p>hi</p>")
+
+        call = session.calls[0]
+        self.assertEqual(call["kwargs"]["headers"]["Content-Type"], "text/plain")
+        self.assertEqual(call["kwargs"]["data"], b"<p>hi</p>")
+
     def test_401_names_the_token(self):
         session = FakeSession({("GET", "/app-info"): FakeResponse(401, {"message": "wrong"})})
         client = TriliumClient(_config(), session=session)

@@ -2,7 +2,7 @@ import unittest
 
 from dotinventory.inventory import DuplicateItem, ItemNotFound
 from dotinventory.trilium import TriliumInventory, parse_added, parse_notes, render_content
-from tests.fakes import FakeTriliumClient, cutout_png
+from tests.fakes import FakeTriliumClient, TriliumError, cutout_png
 
 
 class PathTests(unittest.TestCase):
@@ -95,6 +95,32 @@ class ItemTests(unittest.TestCase):
         self.assertEqual(updated.brand, "Bosch")
         self.assertEqual(updated.notes, "new")
         self.assertEqual(parse_added(self.client.contents[item.note_id]), before)
+
+    def test_image_is_embedded_in_the_note_content(self):
+        created = self.inventory.create_item("Drill", image=cutout_png())
+
+        content = self.client.contents[created.note_id]
+        self.assertIn("api/attachments/", content)
+        self.assertIn(created.image.attachment_id, content)
+        self.assertIn("<figure", content)
+
+    def test_a_failed_attachment_does_not_leave_a_half_made_item(self):
+        class Broken(FakeTriliumClient):
+            def set_note_content(self, note_id, content):
+                raise TriliumError("boom")
+
+        inventory = TriliumInventory(Broken())
+        with self.assertRaises(TriliumError):
+            inventory.create_item("Drill", image=cutout_png())
+        self.assertEqual(inventory.list_items(), [])
+
+    def test_editing_notes_keeps_the_image(self):
+        created = self.inventory.create_item("Drill", image=cutout_png())
+        self.inventory.update_item(created.note_id, notes="new notes")
+
+        content = self.client.contents[created.note_id]
+        self.assertIn("api/attachments/", content)
+        self.assertIn("new notes", content)
 
     def test_lists_rows_added_by_hand(self):
         self.inventory.create_item("Drill")

@@ -173,11 +173,13 @@ class TriliumClient:
         return self._request("GET", f"/notes/{note_id}/content").text
 
     def set_note_content(self, note_id: str, content: str) -> None:
+        # ETAPI only accepts text/plain for text notes and octet-stream for
+        # binary ones; anything else arrives as a null body.
         self._request(
             "PUT",
             f"/notes/{note_id}/content",
             data=content.encode("utf-8"),
-            headers={"Content-Type": "text/html; charset=utf-8"},
+            headers={"Content-Type": "text/plain"},
         )
 
     def create_label(self, note_id: str, name: str, value: str = "") -> dict:

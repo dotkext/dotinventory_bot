@@ -21,7 +21,7 @@ DEFAULT_START = (
 
 DEFAULT_HELP = (
     "<b>How it works</b>\n\n"
-    "• /add asks for a name, a brand and an optional photo. The photo's "
+    "• /add asks for a name, an optional photo, then a brand. The photo's "
     "background is removed before it is stored.\n"
     "• /list shows the items; tap one for its details and photo.\n"
     "• /edit changes a field, with the current value shown.\n"

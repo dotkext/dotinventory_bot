@@ -39,9 +39,11 @@ MAX_NAME = 80
 
 @dataclass
 class _AddFlow:
-    stage: str = "name"  # name -> brand -> image
+    stage: str = "name"  # name -> image -> brand
     name: str = ""
     brand: str = ""
+    image: bytes | None = None
+    mime: str = "image/png"
 
 
 @dataclass
@@ -257,15 +259,16 @@ class InventoryHandlers:
         message = update.effective_message
         pending = self._pending.get(message.chat_id)
         if isinstance(pending, _AddFlow) and pending.stage == "image":
-            await self._finish_add(message, context, pending, payload=None)
+            pending.image = None
+            if self.options.brand_prompt:
+                pending.stage = "brand"
+                await message.reply_text(self.texts.add_brand_prompt)
+            else:
+                await self._finish_add(message, context, pending)
             return
         if isinstance(pending, _AddFlow) and pending.stage == "brand":
             pending.brand = ""
-            pending.stage = "image"
-            await message.reply_text(
-                render(self.texts.add_image_prompt, name=html.escape(pending.name)),
-                parse_mode=ParseMode.HTML,
-            )
+            await self._finish_add(message, context, pending)
             return
         await message.reply_text(self.texts.hint)
 
@@ -283,7 +286,7 @@ class InventoryHandlers:
             if pending.stage == "name":
                 await self._take_name(message, pending)
             elif pending.stage == "brand":
-                await self._take_brand(message, pending)
+                await self._take_brand(message, context, pending)
             else:
                 await message.reply_text(self.texts.add_image_expected)
             return
@@ -302,23 +305,17 @@ class InventoryHandlers:
             return
 
         pending.name = name
-        if self.options.brand_prompt:
-            pending.stage = "brand"
-            await message.reply_text(self.texts.add_brand_prompt)
-            return
         pending.stage = "image"
         await message.reply_text(
             render(self.texts.add_image_prompt, name=html.escape(name)), parse_mode=ParseMode.HTML
         )
 
-    async def _take_brand(self, message: Message, pending: _AddFlow) -> None:
+    async def _take_brand(
+        self, message: Message, context: ContextTypes.DEFAULT_TYPE, pending: _AddFlow
+    ) -> None:
         brand = (message.text or "").strip()
         pending.brand = "" if brand in {"-", "—"} else brand[:80]
-        pending.stage = "image"
-        await message.reply_text(
-            render(self.texts.add_image_prompt, name=html.escape(pending.name)),
-            parse_mode=ParseMode.HTML,
-        )
+        await self._finish_add(message, context, pending)
 
     async def _name_taken(self, name: str, *, except_note_id: str | None = None) -> bool:
         assert self.inventory is not None
@@ -339,8 +336,14 @@ class InventoryHandlers:
             image = await self._download(message)
             if image is None:
                 return
-            payload, mime = image
-            await self._finish_add(message, context, pending, payload=payload, mime=mime)
+            payload, _ = image
+            if not await self._store_image(message, context, pending, payload):
+                return
+            if self.options.brand_prompt:
+                pending.stage = "brand"
+                await message.reply_text(self.texts.add_brand_prompt)
+            else:
+                await self._finish_add(message, context, pending)
             return
         await self._cutout(message, context)
 
@@ -452,52 +455,50 @@ class InventoryHandlers:
                 timeout=self.options.timeout_s,
             )
 
-    async def _finish_add(
+    async def _store_image(
         self,
         message: Message,
         context: ContextTypes.DEFAULT_TYPE,
         flow: _AddFlow,
-        *,
-        payload: bytes | None,
-        mime: str = "image/png",
+        payload: bytes,
+    ) -> bool:
+        """Cut the background out and keep the result on the flow."""
+        status = await message.reply_text(self.texts.processing)
+        await context.bot.send_chat_action(message.chat_id, ChatAction.UPLOAD_PHOTO)
+        try:
+            result = await self._process(payload)
+        except asyncio.TimeoutError:
+            await _edit_status(status, self.texts.timeout)
+            return False
+        except ProcessingError as exc:
+            await _edit_status(status, render(self.texts.request_failed, error=exc))
+            return False
+        except Exception:
+            LOG.exception("Unexpected failure for chat %s", message.chat_id)
+            await _edit_status(status, self.texts.generic_error)
+            return False
+        await _delete_quietly(status)
+        flow.image = result.data
+        flow.mime = result.media_type
+        return True
+
+    async def _finish_add(
+        self, message: Message, context: ContextTypes.DEFAULT_TYPE, flow: _AddFlow
     ) -> None:
         assert self.inventory is not None
-        result = None
-        status: Message | None = None
-        if payload is not None:
-            status = await message.reply_text(self.texts.processing)
-            await context.bot.send_chat_action(message.chat_id, ChatAction.UPLOAD_PHOTO)
-            try:
-                result = await self._process(payload)
-            except asyncio.TimeoutError:
-                await _edit_status(status, self.texts.timeout)
-                return
-            except ProcessingError as exc:
-                await _edit_status(status, render(self.texts.request_failed, error=exc))
-                return
-            except Exception:
-                LOG.exception("Unexpected failure for chat %s", message.chat_id)
-                await _edit_status(status, self.texts.generic_error)
-                return
-
         try:
             item = await asyncio.to_thread(
                 self.inventory.create_item,
                 flow.name,
                 brand=flow.brand,
-                image=result.data if result else None,
-                mime=result.media_type if result else mime,
+                image=flow.image,
+                mime=flow.mime,
             )
         except ProcessingError as exc:
-            if status:
-                await _edit_status(status, render(self.texts.request_failed, error=exc))
-            else:
-                await message.reply_text(render(self.texts.request_failed, error=exc))
+            await message.reply_text(render(self.texts.request_failed, error=exc))
             return
 
         self._pending.pop(message.chat_id, None)
-        if status:
-            await _delete_quietly(status)
         await message.reply_text(
             render(self.texts.item_added, name=html.escape(item.name)), parse_mode=ParseMode.HTML
         )
@@ -819,6 +820,12 @@ class InventoryHandlers:
                 InlineKeyboardButton(
                     self.texts.btn_edit + " notes",
                     callback_data=f"{CALLBACK_PREFIX}:set:{item.note_id}:notes",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    self.texts.btn_delete,
+                    callback_data=f"{CALLBACK_PREFIX}:del:{item.note_id}",
                 )
             ],
             [

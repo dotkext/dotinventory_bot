@@ -53,17 +53,17 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.bot.photos, "a preview should be sent")
         self.assertTrue(self.bot.deleted, "the status message should be cleaned up")
 
-    async def test_add_asks_for_name_brand_and_optional_photo(self):
+    async def test_add_asks_for_name_then_photo_then_brand(self):
         await self.send(text_update(self.bot, "/add"))
         self.assertIn("called", self.bot.last_message["text"])
 
         await self.send(text_update(self.bot, "Cordless drill"))
-        self.assertIn("brand", self.bot.last_message["text"])
-
-        await self.send(text_update(self.bot, "Makita"))
         self.assertIn("photo", self.bot.last_message["text"])
 
         await self.send(photo_update(self.bot))
+        self.assertIn("brand", self.bot.last_message["text"])
+
+        await self.send(text_update(self.bot, "Makita"))
 
         items = self.inventory.list_items()
         self.assertEqual(len(items), 1)
@@ -76,10 +76,11 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Cordless drill", details["caption"])
         self.assertIn("Makita", details["caption"])
 
-    async def test_skip_skips_brand_and_photo(self):
+    async def test_skip_skips_photo_and_brand(self):
         await self.send(text_update(self.bot, "/add"))
         await self.send(text_update(self.bot, "Ladder"))
         await self.send(text_update(self.bot, "/skip"))
+        self.assertIn("brand", self.bot.last_message["text"])
         await self.send(text_update(self.bot, "/skip"))
 
         item = self.inventory.list_items()[0]
@@ -94,7 +95,7 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIn("already", self.bot.last_message["text"])
         await self.send(text_update(self.bot, "Rotary drill"))
-        self.assertIn("brand", self.bot.last_message["text"])
+        self.assertIn("photo", self.bot.last_message["text"])
 
     async def test_list_then_tap_shows_details_with_the_photo(self):
         item = self.inventory.seed("Drill", "Makita", notes="18 V", image=cutout_png())
@@ -120,6 +121,8 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
 
         await self.send(callback_update(self.bot, f"inv:edit:{item.note_id}"))
         rows = self.bot.last_message["reply_markup"].inline_keyboard
+        callbacks = [button.callback_data for row in rows for button in row]
+        self.assertIn(f"inv:del:{item.note_id}", callbacks, "the edit menu should offer delete")
         brand_button = next(
             button
             for row in rows

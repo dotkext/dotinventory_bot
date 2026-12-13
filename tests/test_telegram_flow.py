@@ -4,6 +4,7 @@ from telegram import File
 from telegram.ext import ApplicationBuilder
 
 from dotinventory.telegram import BotOptions, register_handlers
+from dotinventory.trilium import TriliumError
 from tests.fakes import (
     FakeBot,
     FakeInventory,
@@ -154,6 +155,25 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIn("not an image", self.bot.last_message["text"])
         self.assertEqual(self.processor.calls, 0)
+
+
+class UnreachableInventory(FakeInventory):
+    def list_items(self):
+        raise TriliumError("Could not reach Trilium at http://trilium:8080: Connection refused")
+
+
+class FailureTests(unittest.IsolatedAsyncioTestCase):
+    async def test_unreachable_trilium_is_explained_in_chat(self):
+        bot = FakeBot()
+        app = ApplicationBuilder().token("123:TEST").build()
+        app.bot = bot  # type: ignore[assignment]
+        register_handlers(app, StubProcessor(), UnreachableInventory(), BotOptions())
+
+        update = text_update(bot, "/list")
+        handler = handler_for(app, update)
+        await handler.callback(update, context_for(app, update))
+
+        self.assertIn("Could not reach Trilium", bot.last_message["text"])
 
 
 class AccessTests(unittest.IsolatedAsyncioTestCase):

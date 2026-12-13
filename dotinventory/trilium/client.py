@@ -50,6 +50,14 @@ class TriliumConfig:
     def path_segments(self) -> tuple[str, ...]:
         return tuple(part.strip() for part in self.inventory_path.split("/") if part.strip())
 
+    def __post_init__(self) -> None:
+        """Accept a bare host:port as well as a full URL, and trim whitespace."""
+        url = (self.url or "").strip().rstrip("/")
+        if url and "://" not in url:
+            url = f"http://{url}"
+        object.__setattr__(self, "url", url)
+        object.__setattr__(self, "token", (self.token or "").strip())
+
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> TriliumConfig:
         env = os.environ if env is None else env

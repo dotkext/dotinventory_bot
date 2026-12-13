@@ -147,6 +147,14 @@ class TriliumInventory:
             mime=chosen.get("mime", "application/octet-stream"),
         )
 
+    # -- diagnostics ------------------------------------------------------- #
+
+    def ping(self) -> str:
+        """Human-readable confirmation that the server is reachable."""
+        info = self.client.app_info()
+        version = info.get("appVersion") or info.get("version") or "?"
+        return f"Trilium {version} at {self.client.config.base_url}"
+
     # -- InventoryService -------------------------------------------------- #
 
     def list_items(self) -> list[InventoryItem]:

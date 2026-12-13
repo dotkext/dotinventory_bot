@@ -43,12 +43,19 @@ def register_handlers(
     return handlers
 
 
-def _make_post_init(processor: ImageProcessor):
+def _make_post_init(processor: ImageProcessor, inventory: InventoryService | None = None):
     async def post_init(app: Application) -> None:
         warmup = getattr(processor, "warmup", None)
         if callable(warmup):
             LOG.info("Warming up %s…", type(processor).__name__)
             await asyncio.to_thread(warmup)
+
+        ping = getattr(inventory, "ping", None)
+        if callable(ping):
+            try:
+                LOG.info("Notes server: %s", await asyncio.to_thread(ping))
+            except Exception as exc:
+                LOG.warning("The notes server is not reachable: %s", exc)
         try:
             me = await app.bot.get_me()
         except Exception:  # pragma: no cover - only happens on a bad token
@@ -80,7 +87,7 @@ def build_application(
         .write_timeout(180)
         .connect_timeout(30)
         .pool_timeout(30)
-        .post_init(_make_post_init(processor))
+        .post_init(_make_post_init(processor, inventory))
         .build()
     )
     register_handlers(app, processor, inventory, options)

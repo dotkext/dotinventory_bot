@@ -125,6 +125,11 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.base_url, "http://notes:8080")
         self.assertEqual(config.path_segments, ("A", "B", "C"))
 
+    def test_bare_host_is_normalized(self):
+        config = TriliumConfig(url="trilium-trilium-1/", token=" tok\n")
+        self.assertEqual(config.base_url, "http://trilium-trilium-1")
+        self.assertEqual(config.token, "tok")
+
     def test_not_configured_without_a_token(self):
         self.assertFalse(TriliumConfig.from_env({"TRILIUM_URL": "http://x"}).configured)
 

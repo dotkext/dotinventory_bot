@@ -167,7 +167,10 @@ class InventoryHandlers:
         if self.inventory is None:
             await message.reply_text(self.texts.inventory_unavailable)
             return
-        await self._send_picker(context, message.chat_id, "view", 0, message.message_id)
+        try:
+            await self._send_picker(context, message.chat_id, "view", 0, message.message_id)
+        except ProcessingError as exc:
+            await message.reply_text(render(self.texts.request_failed, error=exc))
 
     async def cmd_details(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if await self._denied(update):
@@ -180,7 +183,11 @@ class InventoryHandlers:
         if not query:
             await self._send_picker(context, message.chat_id, "view", 0, message.message_id)
             return
-        matches = await asyncio.to_thread(self.inventory.find_items, query)
+        try:
+            matches = await asyncio.to_thread(self.inventory.find_items, query)
+        except ProcessingError as exc:
+            await message.reply_text(render(self.texts.request_failed, error=exc))
+            return
         if not matches:
             await message.reply_text(render(self.texts.not_found, query=query))
             return
@@ -202,7 +209,11 @@ class InventoryHandlers:
         if not query:
             await self._send_picker(context, message.chat_id, "edit", 0, message.message_id)
             return
-        matches = await asyncio.to_thread(self.inventory.find_items, query)
+        try:
+            matches = await asyncio.to_thread(self.inventory.find_items, query)
+        except ProcessingError as exc:
+            await message.reply_text(render(self.texts.request_failed, error=exc))
+            return
         if not matches:
             await message.reply_text(render(self.texts.not_found, query=query))
             return
@@ -495,6 +506,12 @@ class InventoryHandlers:
                 await query.edit_message_text(self.texts.cancel_done)
             else:
                 LOG.debug("Unknown callback action %r", action)
+        except ProcessingError as exc:
+            LOG.warning("Callback %r failed: %s", query.data, exc)
+            try:
+                await query.edit_message_text(render(self.texts.request_failed, error=exc))
+            except TelegramError:
+                pass
         except (IndexError, ValueError):
             LOG.warning("Malformed callback data %r", query.data)
         except TelegramError as exc:

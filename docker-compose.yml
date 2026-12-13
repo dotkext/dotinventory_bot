@@ -21,7 +21,9 @@ services:
     restart: unless-stopped
     environment:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?set TELEGRAM_BOT_TOKEN in the environment}
-      TRILIUM_URL: ${TRILIUM_URL:-http://host.docker.internal:8080}
+      # Reach Trilium by its container/service name on the shared network.
+      # TRILIUM_HOST is for containers; TRILIUM_URL is the host-side setting.
+      TRILIUM_URL: http://${TRILIUM_HOST:-trilium}:${TRILIUM_PORT:-8080}
       TRILIUM_TOKEN: ${TRILIUM_TOKEN:-}
       TRILIUM_INVENTORY_PATH: ${TRILIUM_INVENTORY_PATH:-Workshop/Inventory}
       TRILIUM_INVENTORY_NOTE_ID: ${TRILIUM_INVENTORY_NOTE_ID:-}
@@ -40,8 +42,11 @@ services:
       HF_HOME: /data/huggingface
       HF_HUB_DISABLE_SYMLINKS_WARNING: "1"
     extra_hosts:
-      # Lets the container reach a Trilium instance on the host.
+      # Fallback for a Trilium on the host: set TRILIUM_URL=http://host.docker.internal:8080
       - host.docker.internal:host-gateway
+    networks:
+      - default
+      - trilium
     volumes:
       # Keeps the downloaded model between restarts (~430 MB).
       - model-cache:/data/huggingface
@@ -51,6 +56,16 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+networks:
+  # Shared with the Trilium container. Compose creates it if this file starts
+  # first; attach an existing Trilium with:
+  #   docker network connect trilium <trilium-container>
+  # or add this to the Trilium compose file:
+  #   networks: {trilium: {name: trilium, external: true}}
+  trilium:
+    name: ${TRILIUM_NETWORK:-trilium}
+    driver: bridge
 
 volumes:
   model-cache:

@@ -133,11 +133,30 @@ keeps the model in a named volume:
 ```powershell
 $env:TELEGRAM_BOT_TOKEN = "..."
 $env:TRILIUM_TOKEN = "..."
-$env:TRILIUM_URL = "http://host.docker.internal:8080"
 docker compose pull
 docker compose up -d
 docker compose logs -f
 ```
+
+The bot joins a shared bridge network named `trilium`, where Trilium is
+reachable as `http://trilium:8080` (change it with `TRILIUM_HOST` /
+`TRILIUM_PORT`). Attach your existing Trilium container once:
+
+```bash
+docker network connect trilium <trilium-container>
+```
+
+or give the Trilium compose project the same network:
+
+```yaml
+networks:
+  trilium:
+    name: trilium
+    external: true
+```
+
+A Trilium running on the host still works: set
+`TRILIUM_HOST=host.docker.internal`.
 
 `.env` is only a development shortcut; point Compose at it explicitly:
 
@@ -187,7 +206,8 @@ Compose file passes the environment through, so production never needs a file.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `TELEGRAM_BOT_TOKEN` | – | BotFather token (required) |
-| `TRILIUM_URL` | `http://localhost:8080` | Trilium base URL |
+| `TRILIUM_URL` | `http://localhost:8080` | Trilium base URL for local runs |
+| `TRILIUM_HOST` / `TRILIUM_PORT` | `trilium` / `8080` | Trilium address inside Docker |
 | `TRILIUM_TOKEN` | – | ETAPI token from Options → ETAPI |
 | `TRILIUM_INVENTORY_PATH` | `Workshop/Inventory` | Where items live; created if missing |
 | `TRILIUM_INVENTORY_NOTE_ID` | – | Pin the inventory note and skip path lookup |

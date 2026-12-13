@@ -14,7 +14,8 @@ DEFAULT_START = (
     "<b>/add</b> — name an item, then send a photo (optional)\n"
     "<b>/list</b> — browse the inventory\n"
     "<b>/details</b> — one item, with its photo\n"
-    "<b>/edit</b> — change an item's title, brand or notes\n\n"
+    "<b>/edit</b> — change an item's title, brand or notes\n"
+    "<b>/delete</b> — remove an item\n\n"
     "Or just send any photo: I'll remove its background and send it back."
 )
 
@@ -24,6 +25,7 @@ DEFAULT_HELP = (
     "background is removed before it is stored.\n"
     "• /list shows the items; tap one for its details and photo.\n"
     "• /edit changes a field, with the current value shown.\n"
+    "• /delete moves an item to Trilium's trash after a confirmation.\n"
     "• Send a bare photo to get a transparent PNG back without storing it.\n\n"
     "Up to {concurrency} image(s) are processed at a time, and files are "
     "limited to {max_mb:g} MB."
@@ -62,6 +64,11 @@ class Texts:
     list_empty: str = "The inventory is empty. Add the first item with /add."
     pick_prompt: str = "Choose an item:"
     pick_edit_prompt: str = "Choose the item to edit:"
+    pick_delete_prompt: str = "Choose the item to delete:"
+    delete_confirm: str = (
+        "Delete <b>{name}</b>?\n\nIt moves to Trilium's trash, where it can still be restored."
+    )
+    deleted: str = "🗑 Deleted <b>{name}</b>."
     not_found: str = "Nothing matches “{query}”."
 
     details_missing: str = "That item is no longer in the inventory."
@@ -84,6 +91,8 @@ class Texts:
     unchanged: str = "Nothing changed."
 
     btn_edit: str = "✏️ Edit"
+    btn_delete: str = "🗑 Delete"
+    btn_confirm_delete: str = "🗑 Yes, delete"
     btn_cancel: str = "✖️ Cancel"
     btn_prev: str = "◀️"
     btn_next: str = "▶️"

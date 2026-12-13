@@ -158,11 +158,22 @@ class TriliumInventory:
     # -- InventoryService -------------------------------------------------- #
 
     def list_items(self) -> list[InventoryItem]:
+        """Every note under the inventory note, including rows added by hand.
+
+        ETAPI has no children endpoint, but a note carries its childNoteIds,
+        so the tree is the source of truth and no label is required.
+        """
         root = self._root()
-        results = self.client.search(
-            f"#{ITEM_LABEL}", ancestor_note_id=root, depth="eq1", limit=1000
-        )
-        items = [self._to_item(note) for note in results]
+        parent = self.client.get_note(root)
+        items: list[InventoryItem] = []
+        for child_id in parent.get("childNoteIds") or []:
+            try:
+                child = self.client.get_note(child_id)
+            except TriliumNotFound:
+                continue
+            if child.get("isDeleted"):
+                continue
+            items.append(self._to_item(child))
         return sorted(items, key=lambda item: item.name.casefold())
 
     def get_item(self, note_id: str) -> InventoryItem:
@@ -239,6 +250,13 @@ class TriliumInventory:
             self.client.set_note_content(note_id, render_content(added, notes))
 
         return self.get_item(note_id)
+
+    def delete_item(self, note_id: str) -> None:
+        """Move the item to Trilium's trash, where it can still be restored."""
+        try:
+            self.client.delete_note(note_id)
+        except TriliumNotFound as exc:
+            raise ItemNotFound(f"No inventory item with id {note_id}.") from exc
 
     def image_bytes(self, item: InventoryItem) -> bytes | None:
         if item.image is None:

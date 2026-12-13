@@ -31,6 +31,7 @@ class BotOptions:
     list_command: str | None = "list"
     details_command: str | None = "details"
     edit_command: str | None = "edit"
+    delete_command: str | None = "delete"
     cancel_command: str | None = "cancel"
     skip_command: str | None = "skip"
 
@@ -61,6 +62,7 @@ class BotOptions:
             list_command=env_str(env, "LIST_COMMAND", "list") or None,
             details_command=env_str(env, "DETAILS_COMMAND", "details") or None,
             edit_command=env_str(env, "EDIT_COMMAND", "edit") or None,
+            delete_command=env_str(env, "DELETE_COMMAND", "delete") or None,
             cancel_command=env_str(env, "CANCEL_COMMAND", "cancel") or None,
             skip_command=env_str(env, "SKIP_COMMAND", "skip") or None,
         )

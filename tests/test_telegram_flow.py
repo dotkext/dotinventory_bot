@@ -136,6 +136,21 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         # The refreshed details follow the confirmation, brand included.
         self.assertTrue(any("Bosch" in message["text"] for message in self.bot.messages[1:]))
 
+    async def test_delete_needs_a_confirmation(self):
+        item = self.inventory.seed("Drill", "Makita")
+
+        await self.send(text_update(self.bot, "/delete"))
+        markup = self.bot.last_message["reply_markup"]
+        self.assertEqual(markup.inline_keyboard[0][0].callback_data, f"inv:del:{item.note_id}")
+
+        await self.send(callback_update(self.bot, f"inv:del:{item.note_id}"))
+        self.assertIn("trash", self.bot.edits[-1]["text"])
+        self.assertEqual(len(self.inventory.list_items()), 1, "nothing may be deleted yet")
+
+        await self.send(callback_update(self.bot, f"inv:delyes:{item.note_id}"))
+        self.assertEqual(self.inventory.list_items(), [])
+        self.assertIn("Deleted", self.bot.edits[-1]["text"])
+
     async def test_details_command_accepts_a_name(self):
         item = self.inventory.seed("Drill", "Makita", image=cutout_png())
         await self.send(text_update(self.bot, "/details Drill"))

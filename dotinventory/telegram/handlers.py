@@ -90,6 +90,7 @@ class InventoryHandlers:
             (options.list_command, self.cmd_list),
             (options.details_command, self.cmd_details),
             (options.edit_command, self.cmd_edit),
+            (options.delete_command, self.cmd_delete),
             (options.cancel_command, self.cmd_cancel),
             (options.skip_command, self.cmd_skip),
         )
@@ -223,6 +224,32 @@ class InventoryHandlers:
             )
             return
         await self._send_edit_menu(context, message.chat_id, matches[0], message.message_id)
+
+    async def cmd_delete(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if await self._denied(update):
+            return
+        message = update.effective_message
+        if self.inventory is None:
+            await message.reply_text(self.texts.inventory_unavailable)
+            return
+        query = " ".join(context.args or []).strip()
+        if not query:
+            await self._send_picker(context, message.chat_id, "delete", 0, message.message_id)
+            return
+        try:
+            matches = await asyncio.to_thread(self.inventory.find_items, query)
+        except ProcessingError as exc:
+            await message.reply_text(render(self.texts.request_failed, error=exc))
+            return
+        if not matches:
+            await message.reply_text(render(self.texts.not_found, query=query))
+            return
+        if len(matches) > 1:
+            await self._send_picker(
+                context, message.chat_id, "delete", 0, message.message_id, items=matches
+            )
+            return
+        await self._send_delete_confirm(context, message.chat_id, matches[0], message.message_id)
 
     async def cmd_skip(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if await self._denied(update):
@@ -501,6 +528,10 @@ class InventoryHandlers:
                 await self._open_edit_menu(context, query, parts[2])
             elif action == "set":
                 await self._open_field_prompt(query, parts[2], parts[3])
+            elif action == "del":
+                await self._open_delete_confirm(query, parts[2])
+            elif action == "delyes":
+                await self._perform_delete(query, parts[2])
             elif action == "cancel":
                 self._pending.pop(query.message.chat_id, None)
                 await query.edit_message_text(self.texts.cancel_done)
@@ -621,8 +652,8 @@ class InventoryHandlers:
         window = items[page * size : page * size + size]
 
         rows: list[list[InlineKeyboardButton]] = []
+        action = {"view": "view", "edit": "edit", "delete": "del"}.get(mode, "view")
         for item in window:
-            action = "view" if mode == "view" else "edit"
             rows.append(
                 [
                     InlineKeyboardButton(
@@ -650,7 +681,11 @@ class InventoryHandlers:
             rows.append(nav)
 
         title = render(self.texts.list_title, count=len(items))
-        prompt = self.texts.pick_prompt if mode == "view" else self.texts.pick_edit_prompt
+        prompt = {
+            "view": self.texts.pick_prompt,
+            "edit": self.texts.pick_edit_prompt,
+            "delete": self.texts.pick_delete_prompt,
+        }.get(mode, self.texts.pick_prompt)
         return f"{title}\n{prompt}", InlineKeyboardMarkup(rows)
 
     async def _send_picker(
@@ -799,6 +834,66 @@ class InventoryHandlers:
             reply_markup=InlineKeyboardMarkup(rows),
             reply_to_message_id=reply_to,
             allow_sending_without_reply=True,
+        )
+
+    async def _send_delete_confirm(
+        self,
+        context: ContextTypes.DEFAULT_TYPE,
+        chat_id: int,
+        item: InventoryItem,
+        reply_to: int | None = None,
+    ) -> None:
+        await context.bot.send_message(
+            chat_id,
+            render(self.texts.delete_confirm, name=html.escape(item.name)),
+            parse_mode=ParseMode.HTML,
+            reply_markup=self._delete_keyboard(item.note_id),
+            reply_to_message_id=reply_to,
+            allow_sending_without_reply=True,
+        )
+
+    def _delete_keyboard(self, note_id: str) -> InlineKeyboardMarkup:
+        return InlineKeyboardMarkup(
+            [
+                [
+                    InlineKeyboardButton(
+                        self.texts.btn_confirm_delete,
+                        callback_data=f"{CALLBACK_PREFIX}:delyes:{note_id}",
+                    ),
+                    InlineKeyboardButton(
+                        self.texts.btn_cancel,
+                        callback_data=f"{CALLBACK_PREFIX}:cancel",
+                    ),
+                ]
+            ]
+        )
+
+    async def _open_delete_confirm(self, query, note_id: str) -> None:
+        item = await self._load_item(note_id)
+        if item is None:
+            await query.edit_message_text(self.texts.details_missing)
+            return
+        await query.edit_message_text(
+            render(self.texts.delete_confirm, name=html.escape(item.name)),
+            parse_mode=ParseMode.HTML,
+            reply_markup=self._delete_keyboard(note_id),
+        )
+
+    async def _perform_delete(self, query, note_id: str) -> None:
+        if self.inventory is None:
+            await query.edit_message_text(self.texts.inventory_unavailable)
+            return
+        item = await self._load_item(note_id)
+        if item is None:
+            await query.edit_message_text(self.texts.details_missing)
+            return
+        try:
+            await asyncio.to_thread(self.inventory.delete_item, note_id)
+        except ProcessingError as exc:
+            await query.edit_message_text(render(self.texts.request_failed, error=exc))
+            return
+        await query.edit_message_text(
+            render(self.texts.deleted, name=html.escape(item.name)), parse_mode=ParseMode.HTML
         )
 
     def _field_prompt(self, item: InventoryItem, field: str) -> str | None:

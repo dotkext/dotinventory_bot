@@ -166,6 +166,9 @@ class TriliumClient:
     def update_note(self, note_id: str, **fields: Any) -> dict:
         return self._json("PATCH", f"/notes/{note_id}", json=fields)
 
+    def delete_note(self, note_id: str) -> None:
+        self._request("DELETE", f"/notes/{note_id}")
+
     def note_content(self, note_id: str) -> str:
         return self._request("GET", f"/notes/{note_id}/content").text
 

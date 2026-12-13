@@ -128,6 +128,11 @@ class FakeInventory:
         self.items[note_id] = updated
         return updated
 
+    def delete_item(self, note_id: str) -> None:
+        if note_id not in self.items:
+            raise ItemNotFound("missing")
+        self.items.pop(note_id)
+
     def image_bytes(self, item: InventoryItem) -> bytes | None:
         if item.image is None:
             return None
@@ -156,6 +161,7 @@ class FakeTriliumClient:
     def _pojo(self, note_id: str) -> dict:
         note = dict(self.notes[note_id])
         note["attributes"] = list(self.attributes.get(note_id, []))
+        note["childNoteIds"] = list(self.children.get(note_id, []))
         return note
 
     # -- client surface ---------------------------------------------------- #
@@ -195,6 +201,14 @@ class FakeTriliumClient:
     def update_note(self, note_id, **fields):
         self.notes[note_id].update(fields)
         return self._pojo(note_id)
+
+    def delete_note(self, note_id):
+        if note_id not in self.notes:
+            raise TriliumNotFound("missing")
+        del self.notes[note_id]
+        for children in self.children.values():
+            if note_id in children:
+                children.remove(note_id)
 
     def note_content(self, note_id):
         return self.contents.get(note_id, "")

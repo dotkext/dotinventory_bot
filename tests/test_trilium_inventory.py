@@ -96,6 +96,21 @@ class ItemTests(unittest.TestCase):
         self.assertEqual(updated.notes, "new")
         self.assertEqual(parse_added(self.client.contents[item.note_id]), before)
 
+    def test_lists_rows_added_by_hand(self):
+        self.inventory.create_item("Drill")
+        inventory_id = self.inventory._root()
+        self.client.create_note(inventory_id, "Saw")
+
+        self.assertEqual([item.name for item in self.inventory.list_items()], ["Drill", "Saw"])
+
+    def test_delete_removes_the_item(self):
+        item = self.inventory.create_item("Drill")
+        self.inventory.delete_item(item.note_id)
+
+        self.assertEqual(self.inventory.list_items(), [])
+        with self.assertRaises(ItemNotFound):
+            self.inventory.get_item(item.note_id)
+
     def test_missing_item_raises(self):
         with self.assertRaises(ItemNotFound):
             self.inventory.get_item("nope")

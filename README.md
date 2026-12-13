@@ -27,6 +27,7 @@ its picture, and `/edit` changes its title, brand or notes.
 | `/list` | Paged list of items; tap one for details and the photo |
 | `/details [name]` | Details for one item; without a name it shows the picker |
 | `/edit [name]` | Menu to change the title, the brand or the notes; the current value is shown |
+| `/delete [name]` | Picks an item, asks for confirmation, then moves it to Trilium's trash |
 | `/skip` | In the add flow: skip the brand, or store the item without a photo |
 | `/cancel` | Abandon whatever the bot is asking for |
 
@@ -248,9 +249,9 @@ skipped unless `RUN_MODEL_TESTS=1`.
 
 - Telegram strips transparency from photos, so cutouts are sent as documents;
   the preview exists only so you can see the result inline.
-- Listing uses the `#inventoryItem` label. Rows added by hand in Trilium
-  without that label will not show up in `/list` — add the label to import
-  existing rows.
+- `/list` reads the inventory note's child notes, so rows added by hand in
+  Trilium appear without any extra label. The bot still tags what it creates
+  with `inventoryItem`, and `brand` fills the brand column.
 - The model works at 448×448 internally; the mask is upscaled to the original
   size, so very large photos gain sharpness, not detail. Edges of hair and fur
   are the weak spot of the open model.

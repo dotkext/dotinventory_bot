@@ -1,0 +1,172 @@
+import unittest
+
+from telegram import File
+from telegram.ext import ApplicationBuilder
+
+from dotinventory.telegram import BotOptions, register_handlers
+from tests.fakes import (
+    FakeBot,
+    FakeInventory,
+    StubProcessor,
+    callback_update,
+    context_for,
+    cutout_png,
+    handler_for,
+    photo_update,
+    text_update,
+)
+
+DOWNLOAD = {"data": b"fake-upload"}
+
+
+async def _fake_download(self, *args, **kwargs):
+    return bytearray(DOWNLOAD["data"])
+
+
+class FlowTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.bot = FakeBot()
+        self.app = ApplicationBuilder().token("123:TEST").build()
+        self.app.bot = self.bot  # type: ignore[assignment]
+        self.processor = StubProcessor()
+        self.inventory = FakeInventory()
+        register_handlers(self.app, self.processor, self.inventory, BotOptions())
+        self._original_download = File.download_as_bytearray
+        File.download_as_bytearray = _fake_download  # type: ignore[assignment]
+
+    async def asyncTearDown(self):
+        File.download_as_bytearray = self._original_download  # type: ignore[assignment]
+
+    async def send(self, update):
+        handler = handler_for(self.app, update)
+        context = context_for(self.app, update)
+        await handler.callback(update, context)
+
+    async def test_bare_photo_returns_a_transparent_document(self):
+        await self.send(photo_update(self.bot))
+
+        self.assertEqual(self.processor.calls, 1)
+        document = self.bot.documents[-1]
+        self.assertEqual(document["filename"], "photo-no-bg.png")
+        self.assertEqual(document["data"], cutout_png())
+        self.assertTrue(self.bot.photos, "a preview should be sent")
+        self.assertTrue(self.bot.deleted, "the status message should be cleaned up")
+
+    async def test_add_asks_for_name_brand_and_optional_photo(self):
+        await self.send(text_update(self.bot, "/add"))
+        self.assertIn("called", self.bot.last_message["text"])
+
+        await self.send(text_update(self.bot, "Cordless drill"))
+        self.assertIn("brand", self.bot.last_message["text"])
+
+        await self.send(text_update(self.bot, "Makita"))
+        self.assertIn("photo", self.bot.last_message["text"])
+
+        await self.send(photo_update(self.bot))
+
+        items = self.inventory.list_items()
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].name, "Cordless drill")
+        self.assertEqual(items[0].brand, "Makita")
+        self.assertIsNotNone(items[0].image)
+        self.assertEqual(self.processor.calls, 1)
+
+        details = self.bot.photos[-1]
+        self.assertIn("Cordless drill", details["caption"])
+        self.assertIn("Makita", details["caption"])
+
+    async def test_skip_skips_brand_and_photo(self):
+        await self.send(text_update(self.bot, "/add"))
+        await self.send(text_update(self.bot, "Ladder"))
+        await self.send(text_update(self.bot, "/skip"))
+        await self.send(text_update(self.bot, "/skip"))
+
+        item = self.inventory.list_items()[0]
+        self.assertEqual(item.brand, "")
+        self.assertIsNone(item.image)
+        self.assertEqual(self.processor.calls, 0)
+
+    async def test_duplicate_name_is_rejected_without_losing_the_flow(self):
+        self.inventory.seed("Drill")
+        await self.send(text_update(self.bot, "/add"))
+        await self.send(text_update(self.bot, "drill"))
+
+        self.assertIn("already", self.bot.last_message["text"])
+        await self.send(text_update(self.bot, "Rotary drill"))
+        self.assertIn("brand", self.bot.last_message["text"])
+
+    async def test_list_then_tap_shows_details_with_the_photo(self):
+        item = self.inventory.seed("Drill", "Makita", notes="18 V", image=cutout_png())
+        await self.send(text_update(self.bot, "/list"))
+
+        markup = self.bot.last_message["reply_markup"]
+        self.assertEqual(markup.inline_keyboard[0][0].callback_data, f"inv:view:{item.note_id}")
+
+        await self.send(callback_update(self.bot, f"inv:view:{item.note_id}"))
+
+        self.assertTrue(self.bot.answers)
+        caption = self.bot.photos[-1]["caption"]
+        self.assertIn("Drill", caption)
+        self.assertIn("Makita", caption)
+        self.assertIn("18 V", caption)
+
+    async def test_edit_menu_changes_the_brand(self):
+        item = self.inventory.seed("Drill", "Makita")
+        await self.send(text_update(self.bot, "/edit"))
+
+        markup = self.bot.last_message["reply_markup"]
+        self.assertEqual(markup.inline_keyboard[0][0].callback_data, f"inv:edit:{item.note_id}")
+
+        await self.send(callback_update(self.bot, f"inv:edit:{item.note_id}"))
+        rows = self.bot.last_message["reply_markup"].inline_keyboard
+        brand_button = next(
+            button
+            for row in rows
+            for button in row
+            if button.callback_data.endswith(":brand")
+        )
+
+        await self.send(callback_update(self.bot, brand_button.callback_data))
+        self.assertIn("brand", self.bot.edits[-1]["text"].lower())
+
+        await self.send(text_update(self.bot, "Bosch"))
+        self.assertEqual(self.inventory.get_item(item.note_id).brand, "Bosch")
+        self.assertTrue(any("Updated" in message["text"] for message in self.bot.messages))
+
+    async def test_details_command_accepts_a_name(self):
+        item = self.inventory.seed("Drill", "Makita", image=cutout_png())
+        await self.send(text_update(self.bot, "/details Drill"))
+
+        self.assertIn("Drill", self.bot.photos[-1]["caption"])
+        self.assertEqual(item.note_id, self.inventory.list_items()[0].note_id)
+
+    async def test_a_pdf_is_politely_refused(self):
+        document = {
+            "file_id": "doc",
+            "file_unique_id": "u",
+            "file_name": "report.pdf",
+            "mime_type": "application/pdf",
+            "file_size": 100,
+        }
+        await self.send(photo_update(self.bot, document=document))
+
+        self.assertIn("not an image", self.bot.last_message["text"])
+        self.assertEqual(self.processor.calls, 0)
+
+
+class AccessTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_allowed_users_are_served(self):
+        bot = FakeBot()
+        app = ApplicationBuilder().token("123:TEST").build()
+        app.bot = bot  # type: ignore[assignment]
+        register_handlers(app, StubProcessor(), FakeInventory(), BotOptions(allowed_users={1}))
+
+        update = text_update(bot, "/list", user_id=42)
+        handler = handler_for(app, update)
+        await handler.callback(update, context_for(app, update))
+
+        self.assertIn("private", bot.last_message["text"])
+
+
+if __name__ == "__main__":
+    unittest.main()

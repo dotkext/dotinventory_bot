@@ -6,7 +6,7 @@ import asyncio
 import html
 import io
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Message, Update
@@ -44,6 +44,7 @@ class _AddFlow:
     brand: str = ""
     image: bytes | None = None
     mime: str = "image/png"
+    prompt_ids: list[int] = field(default_factory=list)
 
 
 @dataclass
@@ -150,8 +151,10 @@ class InventoryHandlers:
         if await self._denied(update):
             return
         message = update.effective_message
-        cleared = self._pending.pop(message.chat_id, None) is not None
-        await message.reply_text(self.texts.cancel_done if cleared else self.texts.hint)
+        pending = self._pending.pop(message.chat_id, None)
+        if isinstance(pending, _AddFlow):
+            await self._drop_prompts(context, message.chat_id, pending)
+        await message.reply_text(self.texts.cancel_done if pending else self.texts.hint)
 
     async def cmd_add(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if await self._denied(update):
@@ -160,8 +163,12 @@ class InventoryHandlers:
         if self.inventory is None:
             await message.reply_text(self.texts.inventory_unavailable)
             return
-        self._pending[message.chat_id] = _AddFlow(stage="name")
-        await message.reply_text(self.texts.add_name_prompt)
+        previous = self._pending.get(message.chat_id)
+        if isinstance(previous, _AddFlow):
+            await self._drop_prompts(context, message.chat_id, previous)
+        flow = _AddFlow(stage="name")
+        self._pending[message.chat_id] = flow
+        await self._ask(message, self.texts.add_name_prompt, flow)
 
     async def cmd_list(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if await self._denied(update):
@@ -260,14 +267,16 @@ class InventoryHandlers:
         pending = self._pending.get(message.chat_id)
         if isinstance(pending, _AddFlow) and pending.stage == "image":
             pending.image = None
+            await self._drop_prompts(context, message.chat_id, pending)
             if self.options.brand_prompt:
                 pending.stage = "brand"
-                await message.reply_text(self.texts.add_brand_prompt)
+                await self._ask(message, self.texts.add_brand_prompt, pending)
             else:
                 await self._finish_add(message, context, pending)
             return
         if isinstance(pending, _AddFlow) and pending.stage == "brand":
             pending.brand = ""
+            await self._drop_prompts(context, message.chat_id, pending)
             await self._finish_add(message, context, pending)
             return
         await message.reply_text(self.texts.hint)
@@ -284,7 +293,7 @@ class InventoryHandlers:
             return
         if isinstance(pending, _AddFlow):
             if pending.stage == "name":
-                await self._take_name(message, pending)
+                await self._take_name(message, context, pending)
             elif pending.stage == "brand":
                 await self._take_brand(message, context, pending)
             else:
@@ -292,7 +301,27 @@ class InventoryHandlers:
             return
         await self._take_edit_value(message, context, pending)
 
-    async def _take_name(self, message: Message, pending: _AddFlow) -> None:
+    async def _drop_prompts(
+        self, context: ContextTypes.DEFAULT_TYPE, chat_id: int, flow: _AddFlow
+    ) -> None:
+        """Remove the questions the user already answered."""
+        for message_id in flow.prompt_ids:
+            try:
+                await context.bot.delete_message(chat_id, message_id)
+            except TelegramError:
+                pass
+        flow.prompt_ids.clear()
+
+    async def _ask(
+        self, message: Message, text: str, flow: _AddFlow, **kwargs
+    ) -> Message:
+        sent = await message.reply_text(text, **kwargs)
+        flow.prompt_ids.append(sent.message_id)
+        return sent
+
+    async def _take_name(
+        self, message: Message, context: ContextTypes.DEFAULT_TYPE, pending: _AddFlow
+    ) -> None:
         name = (message.text or "").strip()
         if not 1 <= len(name) <= MAX_NAME:
             await message.reply_text(self.texts.add_bad_name)
@@ -306,8 +335,12 @@ class InventoryHandlers:
 
         pending.name = name
         pending.stage = "image"
-        await message.reply_text(
-            render(self.texts.add_image_prompt, name=html.escape(name)), parse_mode=ParseMode.HTML
+        await self._drop_prompts(context, message.chat_id, pending)
+        await self._ask(
+            message,
+            render(self.texts.add_image_prompt, name=html.escape(name)),
+            pending,
+            parse_mode=ParseMode.HTML,
         )
 
     async def _take_brand(
@@ -315,6 +348,7 @@ class InventoryHandlers:
     ) -> None:
         brand = (message.text or "").strip()
         pending.brand = "" if brand in {"-", "—"} else brand[:80]
+        await self._drop_prompts(context, message.chat_id, pending)
         await self._finish_add(message, context, pending)
 
     async def _name_taken(self, name: str, *, except_note_id: str | None = None) -> bool:
@@ -339,9 +373,10 @@ class InventoryHandlers:
             payload, _ = image
             if not await self._store_image(message, context, pending, payload):
                 return
+            await self._drop_prompts(context, message.chat_id, pending)
             if self.options.brand_prompt:
                 pending.stage = "brand"
-                await message.reply_text(self.texts.add_brand_prompt)
+                await self._ask(message, self.texts.add_brand_prompt, pending)
             else:
                 await self._finish_add(message, context, pending)
             return
@@ -739,15 +774,14 @@ class InventoryHandlers:
         if context is None:
             return
         text = self._details_text(item)
-        keyboard = InlineKeyboardMarkup(
-            [
-                [
-                    InlineKeyboardButton(
-                        self.texts.btn_edit, callback_data=f"{CALLBACK_PREFIX}:edit:{item.note_id}"
-                    )
-                ]
-            ]
-        )
+        actions = [
+            InlineKeyboardButton(
+                self.texts.btn_edit, callback_data=f"{CALLBACK_PREFIX}:edit:{item.note_id}"
+            )
+        ]
+        if item.url:
+            actions.append(InlineKeyboardButton(self.texts.btn_open, url=item.url))
+        keyboard = InlineKeyboardMarkup([actions])
 
         preview = None
         if item.image is not None and self.inventory is not None:

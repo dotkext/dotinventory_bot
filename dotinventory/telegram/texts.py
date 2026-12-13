@@ -91,6 +91,7 @@ class Texts:
     unchanged: str = "Nothing changed."
 
     btn_edit: str = "✏️ Edit"
+    btn_open: str = "🔗 Open in Trilium"
     btn_delete: str = "🗑 Delete"
     btn_confirm_delete: str = "🗑 Yes, delete"
     btn_cancel: str = "✖️ Cancel"

@@ -217,6 +217,7 @@ Compose file passes the environment through, so production never needs a file.
 | `TRILIUM_TOKEN` | – | ETAPI token from Options → ETAPI |
 | `TRILIUM_INVENTORY_PATH` | `Workshop/Inventory` | Where items live; created if missing |
 | `TRILIUM_INVENTORY_NOTE_ID` | – | Pin the inventory note and skip path lookup |
+| `TRILIUM_PUBLIC_URL` | `TRILIUM_URL` | Browser-facing URL for the "Open in Trilium" button |
 | `TRILIUM_VERIFY_TLS` | `1` | `0` for self-signed certificates |
 | `TRILIUM_TIMEOUT_S` | `20` | ETAPI timeout |
 | `ALLOWED_USER_IDS` | empty | Comma-separated ids; empty means anyone |

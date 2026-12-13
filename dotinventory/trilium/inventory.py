@@ -147,6 +147,7 @@ class TriliumInventory:
             added=added,
             notes=notes,
             image=image,
+            url=self.client.config.note_url(note["noteId"]),
         )
 
     def _image_for(self, note_id: str) -> InventoryImage | None:

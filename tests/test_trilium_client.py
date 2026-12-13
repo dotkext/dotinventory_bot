@@ -139,6 +139,16 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.base_url, "http://trilium-trilium-1")
         self.assertEqual(config.token, "tok")
 
+    def test_note_url_uses_the_public_url(self):
+        config = TriliumConfig(
+            url="http://trilium:8080", token="t", public_url="notes.example.com/"
+        )
+        self.assertEqual(config.note_url("abc"), "http://notes.example.com/#root/abc")
+        self.assertEqual(
+            TriliumConfig(url="http://trilium:8080", token="t").note_url("abc"),
+            "http://trilium:8080/#root/abc",
+        )
+
     def test_not_configured_without_a_token(self):
         self.assertFalse(TriliumConfig.from_env({"TRILIUM_URL": "http://x"}).configured)
 

@@ -56,13 +56,21 @@ class FakeInventory:
         self._seq += 1
         return f"note{self._seq}"
 
-    def seed(self, name: str, brand: str = "", notes: str = "", image: bytes | None = None):
+    def seed(
+        self,
+        name: str,
+        brand: str = "",
+        notes: str = "",
+        image: bytes | None = None,
+        url: str = "",
+    ):
         item = InventoryItem(
             note_id=self._id(),
             name=name,
             brand=brand,
             added="2026-12-13 10:00",
             notes=notes,
+            url=url,
         )
         if image:
             attachment = f"att{self._seq}"
@@ -74,6 +82,7 @@ class FakeInventory:
                 added=item.added,
                 notes=notes,
                 image=InventoryImage(attachment, f"{name}.png", "image/png"),
+                url=url,
             )
         self.items[item.note_id] = item
         return item
@@ -282,8 +291,11 @@ class FakeBot:
         return message
 
     async def send_message(self, chat_id, text, **kwargs):
-        self.messages.append({"chat_id": chat_id, "text": text, **kwargs})
-        return self.next_message()
+        message = self.next_message()
+        self.messages.append(
+            {"chat_id": chat_id, "text": text, "message_id": message.message_id, **kwargs}
+        )
+        return message
 
     async def send_photo(self, chat_id, photo, **kwargs):
         self.photos.append({"chat_id": chat_id, "data": _read(photo), **kwargs})

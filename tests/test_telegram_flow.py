@@ -139,6 +139,31 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         # The refreshed details follow the confirmation, brand included.
         self.assertTrue(any("Bosch" in message["text"] for message in self.bot.messages[1:]))
 
+    async def test_prompts_are_deleted_once_answered(self):
+        await self.send(text_update(self.bot, "/add"))
+        name_prompt = self.bot.last_message["message_id"]
+
+        await self.send(text_update(self.bot, "Drill"))
+        self.assertIn(name_prompt, self.bot.deleted)
+        photo_prompt = self.bot.last_message["message_id"]
+
+        await self.send(photo_update(self.bot))
+        self.assertIn(photo_prompt, self.bot.deleted)
+        brand_prompt = self.bot.last_message["message_id"]
+
+        await self.send(text_update(self.bot, "Makita"))
+        self.assertIn(brand_prompt, self.bot.deleted)
+
+    async def test_details_offer_a_trilium_link_after_edit(self):
+        url = "http://trilium:8080/#root/note1"
+        self.inventory.seed("Drill", "Makita", url=url)
+
+        await self.send(text_update(self.bot, "/details Drill"))
+
+        buttons = self.bot.last_message["reply_markup"].inline_keyboard[0]
+        self.assertIn("Edit", buttons[0].text)
+        self.assertEqual(buttons[1].url, url)
+
     async def test_delete_needs_a_confirmation(self):
         item = self.inventory.seed("Drill", "Makita")
 

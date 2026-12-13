@@ -35,6 +35,8 @@ class TriliumConfig:
     token: str = ""
     inventory_path: str = "Workshop/Inventory"
     inventory_note_id: str | None = None
+    public_url: str = ""
+    """Browser-facing base URL; defaults to the API URL when empty."""
     verify_tls: bool = True
     timeout_s: float = _DEFAULT_TIMEOUT
 
@@ -46,6 +48,10 @@ class TriliumConfig:
     def base_url(self) -> str:
         return self.url.rstrip("/")
 
+    def note_url(self, note_id: str) -> str:
+        base = self.public_url or self.url
+        return f"{base}/#root/{note_id}" if base else ""
+
     @property
     def path_segments(self) -> tuple[str, ...]:
         return tuple(part.strip() for part in self.inventory_path.split("/") if part.strip())
@@ -55,7 +61,11 @@ class TriliumConfig:
         url = (self.url or "").strip().rstrip("/")
         if url and "://" not in url:
             url = f"http://{url}"
+        public = (self.public_url or "").strip().rstrip("/")
+        if public and "://" not in public:
+            public = f"http://{public}"
         object.__setattr__(self, "url", url)
+        object.__setattr__(self, "public_url", public)
         object.__setattr__(self, "token", (self.token or "").strip())
 
     @classmethod
@@ -66,6 +76,7 @@ class TriliumConfig:
             token=env_str(env, "TRILIUM_TOKEN"),
             inventory_path=env_str(env, "TRILIUM_INVENTORY_PATH", "Workshop/Inventory"),
             inventory_note_id=env_str(env, "TRILIUM_INVENTORY_NOTE_ID") or None,
+            public_url=env_str(env, "TRILIUM_PUBLIC_URL"),
             verify_tls=env_bool(env, "TRILIUM_VERIFY_TLS", True),
             timeout_s=env_float(env, "TRILIUM_TIMEOUT_S", _DEFAULT_TIMEOUT, minimum=1.0),
         )

@@ -31,6 +31,7 @@ class InventoryItem:
     added: str = ""
     notes: str = ""
     image: InventoryImage | None = None
+    url: str = ""
 
     @property
     def label(self) -> str:

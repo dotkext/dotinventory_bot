@@ -25,6 +25,8 @@ services:
       # TRILIUM_HOST is for containers; TRILIUM_URL is the host-side setting.
       TRILIUM_URL: http://${TRILIUM_HOST:-trilium}:${TRILIUM_PORT:-8080}
       TRILIUM_TOKEN: ${TRILIUM_TOKEN:-}
+      # Browser-facing URL for the Open in Trilium button (defaults to TRILIUM_URL).
+      TRILIUM_PUBLIC_URL: ${TRILIUM_PUBLIC_URL:-}
       TRILIUM_INVENTORY_PATH: ${TRILIUM_INVENTORY_PATH:-Workshop/Inventory}
       TRILIUM_INVENTORY_NOTE_ID: ${TRILIUM_INVENTORY_NOTE_ID:-}
       TRILIUM_VERIFY_TLS: ${TRILIUM_VERIFY_TLS:-1}

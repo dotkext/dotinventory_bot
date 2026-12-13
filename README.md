@@ -126,14 +126,23 @@ To check the imaging side without Telegram:
 
 ## Docker
 
-The published image is `ghcr.io/dotkext/dotinventory_bot`. The default
-`docker-compose.yml` pulls it and keeps the model in a named volume:
+The published image is public: `ghcr.io/dotkext/dotinventory_bot`. The
+default `docker-compose.yml` reads its settings from the **environment**, and
+keeps the model in a named volume:
 
-```bash
-cp .env.example .env      # fill in both tokens
+```powershell
+$env:TELEGRAM_BOT_TOKEN = "..."
+$env:TRILIUM_TOKEN = "..."
+$env:TRILIUM_URL = "http://host.docker.internal:8080"
 docker compose pull
 docker compose up -d
 docker compose logs -f
+```
+
+`.env` is only a development shortcut; point Compose at it explicitly:
+
+```bash
+docker compose --env-file .env up -d --build
 ```
 
 Build from this checkout instead:
@@ -168,13 +177,12 @@ git merge --ff-only development
 git push origin production
 ```
 
-The package is private like the repository. To let a server pull it, either log
-in once with a token that has `read:packages`, or make the package public under
-**Package settings → Change visibility**.
+The image is public, so servers and CI can pull it without logging in.
 
 ## Configuration
 
-Everything is read from `.env` or the environment.
+Local runs read `.env` (via python-dotenv) or the environment; the Docker
+Compose file passes the environment through, so production never needs a file.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |

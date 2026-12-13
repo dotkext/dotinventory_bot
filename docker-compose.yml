@@ -1,7 +1,14 @@
 # dotInventory, the default way to run it.
 #
-#   cp .env.example .env   # then fill in TELEGRAM_BOT_TOKEN and TRILIUM_TOKEN
+# Values come from the environment, not from a file:
+#
+#   $env:TELEGRAM_BOT_TOKEN = "..."
+#   $env:TRILIUM_TOKEN = "..."
 #   docker compose up -d
+#
+# In development, `.env` is a shortcut for setting those variables:
+#
+#   docker compose --env-file .env up -d
 #
 # Pulls the image published by CI on every push to `production`. Use
 # `docker compose up -d --build` to build from this checkout instead.
@@ -12,13 +19,29 @@ services:
       context: .
     container_name: dotinventory-bot
     restart: unless-stopped
-    env_file:
-      - path: .env
-        required: false
     environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?set TELEGRAM_BOT_TOKEN in the environment}
+      TRILIUM_URL: ${TRILIUM_URL:-http://host.docker.internal:8080}
+      TRILIUM_TOKEN: ${TRILIUM_TOKEN:-}
+      TRILIUM_INVENTORY_PATH: ${TRILIUM_INVENTORY_PATH:-Workshop/Inventory}
+      TRILIUM_INVENTORY_NOTE_ID: ${TRILIUM_INVENTORY_NOTE_ID:-}
+      TRILIUM_VERIFY_TLS: ${TRILIUM_VERIFY_TLS:-1}
+      TRILIUM_TIMEOUT_S: ${TRILIUM_TIMEOUT_S:-20}
+      ALLOWED_USER_IDS: ${ALLOWED_USER_IDS:-}
+      MAX_CONCURRENT: ${MAX_CONCURRENT:-2}
+      MAX_INPUT_MB: ${MAX_INPUT_MB:-20}
+      MAX_SIDE: ${MAX_SIDE:-4096}
+      MAX_OUTPUT_MB: ${MAX_OUTPUT_MB:-49}
+      SEND_PREVIEW: ${SEND_PREVIEW:-1}
+      INFER_TIMEOUT_S: ${INFER_TIMEOUT_S:-180}
+      ASK_BRAND: ${ASK_BRAND:-1}
+      PAGE_SIZE: ${PAGE_SIZE:-12}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       HF_HOME: /data/huggingface
       HF_HUB_DISABLE_SYMLINKS_WARNING: "1"
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    extra_hosts:
+      # Lets the container reach a Trilium instance on the host.
+      - host.docker.internal:host-gateway
     volumes:
       # Keeps the downloaded model between restarts (~430 MB).
       - model-cache:/data/huggingface

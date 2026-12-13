@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dotinventory"
+version = "0.1.0"
+description = "Telegram inventory bot with local background removal and Trilium storage"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "withoutbg>=1.6,<2",
+    "pillow>=10",
+    "requests>=2.31",
+]
+
+[project.optional-dependencies]
+telegram = ["python-telegram-bot>=22,<23"]
+bot = ["python-telegram-bot>=22,<23", "python-dotenv>=1.0"]
+
+[tool.setuptools]
+packages = ["dotinventory", "dotinventory.telegram", "dotinventory.trilium"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

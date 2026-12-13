@@ -138,22 +138,27 @@ docker compose up -d
 docker compose logs -f
 ```
 
-The bot joins a shared bridge network named `trilium`, where Trilium is
+The bot joins an existing Docker network named `trilium`, where Trilium is
 reachable as `http://trilium:8080` (change it with `TRILIUM_HOST` /
-`TRILIUM_PORT`). Attach your existing Trilium container once:
-
-```bash
-docker network connect trilium <trilium-container>
-```
-
-or give the Trilium compose project the same network:
+`TRILIUM_PORT`). The Trilium stack owns and creates that network:
 
 ```yaml
+services:
+  trilium:
+    networks: [trilium]
 networks:
   trilium:
     name: trilium
-    external: true
 ```
+
+If the bot stack starts on a machine where the network does not exist yet:
+
+```bash
+docker network create trilium
+```
+
+A Trilium container that predates the network can be attached without a
+restart: `docker network connect trilium <trilium-container>`.
 
 A Trilium running on the host still works: set
 `TRILIUM_HOST=host.docker.internal`.

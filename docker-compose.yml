@@ -58,14 +58,13 @@ services:
         max-file: "3"
 
 networks:
-  # Shared with the Trilium container. Compose creates it if this file starts
-  # first; attach an existing Trilium with:
-  #   docker network connect trilium <trilium-container>
-  # or add this to the Trilium compose file:
-  #   networks: {trilium: {name: trilium, external: true}}
+  # Owned by the Trilium compose project, which creates it:
+  #   networks: {trilium: {name: trilium}}
+  # Joining as external here avoids two projects fighting over the same name.
+  # If the bot starts before Trilium ever has: docker network create trilium
   trilium:
     name: ${TRILIUM_NETWORK:-trilium}
-    driver: bridge
+    external: true
 
 volumes:
   model-cache:

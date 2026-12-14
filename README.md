@@ -228,6 +228,10 @@ Compose file passes the environment through, so production never needs a file.
 | `MAX_INPUT_MB` | `20` | Upload cap (Telegram bots cannot fetch more) |
 | `MAX_SIDE` | `4096` | Longest side fed to the model |
 | `MAX_OUTPUT_MB` | `49` | Cap for a returned file |
+| `MODEL_IDLE_S` | `120` | Unload the model after this long without images; `0` keeps it |
+| `MODEL_MIN_LIFETIME_S` | `30` | Never unload sooner than this after loading |
+| `MODEL_EAGER` | `0` | Load at startup instead of with the first image |
+| `MODEL_LOW_MEMORY` | `1` | Disable ONNX Runtime's CPU arena |
 | `SEND_PREVIEW` | `1` | Also send a flattened preview |
 | `INFER_TIMEOUT_S` | `180` | Give up on one image after this |
 | `ASK_BRAND` | `1` | Ask for a brand during `/add` |
@@ -264,6 +268,18 @@ skipped unless `RUN_MODEL_TESTS=1`.
 - **`Could not reach Trilium`** — wrong URL or network; inside Docker the
   default is `http://trilium:8080`, from the host it is
   `http://localhost:5007`.
+
+## Memory
+
+The routed model is large: about 1.5 GB resident while loaded, on a bot that
+idles at 60 MB. So the model is loaded with the first image and released after
+`MODEL_IDLE_S` seconds without work (120 by default), keeping bursts warm but
+giving the server its memory back. `MODEL_EAGER=1` loads at startup instead.
+
+ONNX Runtime's CPU arena is disabled by default (`MODEL_LOW_MEMORY=1`). With it
+on, the process kept 4–7 GB after a single photo; with it off the peak stays at
+the model's own footprint, with no measurable slowdown. On Linux the unload also
+calls `malloc_trim`, so the RSS really drops rather than just looking free.
 
 ## Notes and limits
 

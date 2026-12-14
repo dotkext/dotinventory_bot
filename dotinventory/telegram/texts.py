@@ -41,6 +41,7 @@ class Texts:
     cancel_done: str = "Cancelled."
 
     processing: str = "🪄 Removing background…"
+    loading_model: str = "🧠 Loading the model, this first image takes about 30 s…"
     timeout: str = "⏱ That image took too long. Try a smaller one."
     too_large: str = "⚠️ That image is {size:.1f} MB; the limit is {limit:g} MB."
     not_image: str = "That file is not an image. Send a JPG, PNG, WebP, BMP or TIFF."

@@ -11,9 +11,10 @@ from pathlib import Path
 from PIL import Image
 from withoutbg import WithoutBG, WithoutBGError
 
-from .env import env_float, env_int, env_list, env_str
+from .env import env_bool, env_float, env_int, env_list, env_str
 from .errors import ProcessingError
 from .images import decode_image, encode_alpha, subject_ratio
+from .onnxruntime_setup import install_session_defaults
 from .types import ProcessedImage
 
 LOG = logging.getLogger(__name__)
@@ -37,6 +38,9 @@ class RemoverConfig:
     providers: tuple[str, ...] | None = None
     """ONNX Runtime providers, e.g. ``("CUDAExecutionProvider",)``."""
 
+    low_memory: bool = True
+    """Keep ONNX Runtime's CPU arena off so peaks stay near the model size."""
+
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> RemoverConfig:
         env = os.environ if env is None else env
@@ -46,6 +50,7 @@ class RemoverConfig:
             max_output_mb=env_float(env, "MAX_OUTPUT_MB", 49.0, minimum=1.0),
             model_path=env_str(env, "WITHOUTBG_MODEL_PATH") or None,
             providers=providers or None,
+            low_memory=env_bool(env, "MODEL_LOW_MEMORY", True),
         )
 
 
@@ -60,6 +65,8 @@ class BackgroundRemover:
 
     def __init__(self, config: RemoverConfig | None = None) -> None:
         self.config = config or RemoverConfig()
+        if self.config.low_memory:
+            install_session_defaults()
         self._model = WithoutBG.open_weights(
             model_path=str(self.config.model_path) if self.config.model_path else None,
             providers=list(self.config.providers) if self.config.providers else None,

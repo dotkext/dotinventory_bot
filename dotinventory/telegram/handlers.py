@@ -485,6 +485,8 @@ class InventoryHandlers:
         payload, _ = image
 
         status = await message.reply_text(self.texts.processing)
+        if getattr(self.processor, "loaded", True) is False:
+            await _edit_status(status, self.texts.loading_model)
         await context.bot.send_chat_action(message.chat_id, ChatAction.UPLOAD_DOCUMENT)
         try:
             result = await self._process(payload)
@@ -551,6 +553,8 @@ class InventoryHandlers:
     ) -> bool:
         """Cut the background out and keep the result on the flow."""
         status = await message.reply_text(self.texts.processing)
+        if getattr(self.processor, "loaded", True) is False:
+            await _edit_status(status, self.texts.loading_model)
         await context.bot.send_chat_action(message.chat_id, ChatAction.UPLOAD_PHOTO)
         try:
             result = await self._process(payload)

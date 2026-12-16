@@ -13,6 +13,7 @@ from PIL import Image, ImageDraw
 from telegram import Update
 
 from dotinventory import BackgroundRemover, RemoverConfig, __version__
+from dotinventory.ai import AiClient, AiConfig
 from dotinventory.lifecycle import LifecycleConfig, ModelLifecycle
 from dotinventory.telegram import BOT_NAME, BotOptions, build_application
 from dotinventory.trilium import build_inventory
@@ -66,10 +67,13 @@ def main(argv: list[str] | None = None) -> int:
     if inventory is None:
         LOG.warning("Trilium is not configured; /add, /list, /details and /edit are disabled.")
 
+    ai_config = AiConfig.from_env()
+    advisor = AiClient(ai_config) if ai_config.configured else None
+
     build = (os.environ.get("DOTINVENTORY_BUILD") or "dev")[:7]
     LOG.info(
         "%s %s (%s) starting: concurrency=%d max_input=%gMB preview=%s "
-        "inventory=%s model_idle=%gs eager=%s",
+        "inventory=%s ai=%s model_idle=%gs eager=%s",
         BOT_NAME,
         __version__,
         build,
@@ -77,10 +81,11 @@ def main(argv: list[str] | None = None) -> int:
         options.max_input_mb,
         options.send_preview,
         "trilium" if inventory is not None else "none",
+        f"{ai_config.model} @ {ai_config.base_url}" if advisor else "off",
         lifecycle_config.idle_s,
         lifecycle_config.eager,
     )
-    app = build_application(token, remover, inventory, options)
+    app = build_application(token, remover, inventory, options, advisor=advisor)
     app.run_polling(allowed_updates=Update.ALL_TYPES)
     return 0
 

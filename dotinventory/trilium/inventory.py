@@ -22,6 +22,9 @@ from .client import TriliumClient, TriliumError, TriliumNotFound
 LOG = logging.getLogger(__name__)
 
 ITEM_LABEL = "inventoryItem"
+CATEGORY_LABEL = "category"
+QUANTITY_LABEL = "quantity"
+RESTOCK_LABEL = "isRestockRequired"
 MARKER = "<!-- dotinventory:notes -->"
 _DATE_RE = re.compile(r"Added:</b>\s*([^<]+)")
 _FIGURE_RE = re.compile(r'<figure class="image">.*?</figure>', re.DOTALL)
@@ -29,6 +32,18 @@ _FIGURE_RE = re.compile(r'<figure class="image">.*?</figure>', re.DOTALL)
 
 def _now() -> str:
     return datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
+
+
+def _parse_quantity(value: object) -> int | None:
+    try:
+        number = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return max(0, number)
+
+
+def _truthy(value: object) -> bool:
+    return str(value or "").strip().lower() in {"true", "yes", "1", "on"}
 
 
 def render_content(added: str, notes: str, figure: str = "") -> str:
@@ -132,6 +147,9 @@ class TriliumInventory:
     def _to_item(self, note: dict, *, content: str | None = None, with_image: bool = False):
         labels = self._labels(note)
         brand = (labels.get(self.brand_field) or {}).get("value", "") or ""
+        category = (labels.get(CATEGORY_LABEL) or {}).get("value", "") or ""
+        quantity = _parse_quantity((labels.get(QUANTITY_LABEL) or {}).get("value"))
+        restock = _truthy((labels.get(RESTOCK_LABEL) or {}).get("value"))
         added = _short_date(note.get("dateCreated", "") or "")
         notes = parse_notes(content) if content is not None else ""
         if content is not None:
@@ -148,6 +166,9 @@ class TriliumInventory:
             notes=notes,
             image=image,
             url=self.client.config.note_url(note["noteId"]),
+            category=category,
+            quantity=quantity,
+            is_restock_required=restock,
         )
 
     def _image_for(self, note_id: str) -> InventoryImage | None:
@@ -220,6 +241,9 @@ class TriliumInventory:
         *,
         brand: str = "",
         notes: str = "",
+        category: str = "",
+        quantity: int | None = None,
+        is_restock_required: bool = False,
         image: bytes | None = None,
         mime: str = "image/png",
     ) -> InventoryItem:
@@ -238,6 +262,12 @@ class TriliumInventory:
             self.client.create_label(note_id, ITEM_LABEL)
             if brand.strip():
                 self.client.create_label(note_id, self.brand_field, brand.strip())
+            if category.strip():
+                self.client.create_label(note_id, CATEGORY_LABEL, category.strip())
+            if quantity is not None:
+                self.client.create_label(note_id, QUANTITY_LABEL, str(max(0, int(quantity))))
+            if is_restock_required:
+                self.client.create_label(note_id, RESTOCK_LABEL, "true")
             if image:
                 attachment_id, title = self._attach(note_id, image, mime, name)
                 self.client.set_note_content(
@@ -259,6 +289,9 @@ class TriliumInventory:
         name: str | None = None,
         brand: str | None = None,
         notes: str | None = None,
+        category: str | None = None,
+        quantity: int | None = None,
+        is_restock_required: bool | None = None,
     ) -> InventoryItem:
         note = self.client.get_note(note_id)
         if note.get("isDeleted"):
@@ -272,6 +305,12 @@ class TriliumInventory:
 
         if brand is not None:
             self._upsert_label(note, self.brand_field, brand.strip())
+        if category is not None:
+            self._upsert_label(note, CATEGORY_LABEL, category.strip())
+        if quantity is not None:
+            self._upsert_label(note, QUANTITY_LABEL, str(max(0, int(quantity))))
+        if is_restock_required is not None:
+            self._upsert_label(note, RESTOCK_LABEL, "true" if is_restock_required else "false")
 
         if notes is not None:
             content = self.client.note_content(note_id)

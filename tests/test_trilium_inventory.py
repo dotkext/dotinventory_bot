@@ -122,6 +122,30 @@ class ItemTests(unittest.TestCase):
         self.assertIn("api/attachments/", content)
         self.assertIn("new notes", content)
 
+    def test_category_quantity_and_restock_are_labels(self):
+        created = self.inventory.create_item(
+            "Drill", brand="Makita", category="Power tools", quantity=3, is_restock_required=True
+        )
+        self.assertEqual(created.category, "Power tools")
+        self.assertEqual(created.quantity, 3)
+        self.assertTrue(created.is_restock_required)
+
+        labels = {a["name"]: a["value"] for a in self.client.attributes[created.note_id]}
+        self.assertEqual(labels["category"], "Power tools")
+        self.assertEqual(labels["quantity"], "3")
+        self.assertEqual(labels["isRestockRequired"], "true")
+
+        updated = self.inventory.update_item(
+            created.note_id, category="Bits", quantity=0, is_restock_required=False
+        )
+        self.assertEqual(updated.category, "Bits")
+        self.assertEqual(updated.quantity, 0)
+        self.assertFalse(updated.is_restock_required)
+        labels = {a["name"]: a["value"] for a in self.client.attributes[created.note_id]}
+        self.assertEqual(labels["category"], "Bits")
+        self.assertEqual(labels["quantity"], "0")
+        self.assertEqual(labels["isRestockRequired"], "false")
+
     def test_lists_rows_added_by_hand(self):
         self.inventory.create_item("Drill")
         inventory_id = self.inventory._root()

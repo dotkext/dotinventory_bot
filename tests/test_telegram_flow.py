@@ -4,10 +4,12 @@ from types import SimpleNamespace
 from telegram import BotCommand, File
 from telegram.ext import ApplicationBuilder
 
+from dotinventory.ai import AiError
 from dotinventory.telegram import BotOptions, command_menu, register_handlers
 from dotinventory.telegram.app import _sync_commands
 from dotinventory.trilium import TriliumError
 from tests.fakes import (
+    FakeAdvisor,
     FakeBot,
     FakeInventory,
     StubProcessor,
@@ -45,8 +47,24 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         context = context_for(self.app, update)
         await handler.callback(update, context)
 
-    async def test_bare_photo_returns_a_transparent_document(self):
+    def register(self, advisor=None) -> None:
+        self.bot = FakeBot()
+        self.app = ApplicationBuilder().token("123:TEST").build()
+        self.app.bot = self.bot  # type: ignore[assignment]
+        self.processor = StubProcessor()
+        self.inventory = FakeInventory()
+        self.advisor = advisor
+        register_handlers(self.app, self.processor, self.inventory, BotOptions(), advisor=advisor)
+
+    async def test_bare_photo_asks_then_cuts_out(self):
         await self.send(photo_update(self.bot))
+
+        buttons = self.bot.last_message["reply_markup"].inline_keyboard[0]
+        self.assertTrue(buttons[0].callback_data.endswith(":add"))
+        self.assertTrue(buttons[1].callback_data.endswith(":cut"))
+        self.assertEqual(self.processor.calls, 0, "nothing runs before the user chooses")
+
+        await self.send(callback_update(self.bot, buttons[1].callback_data))
 
         self.assertEqual(self.processor.calls, 1)
         document = self.bot.documents[-1]
@@ -54,6 +72,114 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(document["data"], cutout_png())
         self.assertTrue(self.bot.photos, "a preview should be sent")
         self.assertTrue(self.bot.deleted, "the status message should be cleaned up")
+
+    async def test_photo_choice_add_stores_that_photo(self):
+        await self.send(photo_update(self.bot))
+        add_data = self.bot.last_message["reply_markup"].inline_keyboard[0][0].callback_data
+        await self.send(callback_update(self.bot, add_data))
+
+        self.assertIn("called", self.bot.last_message["text"])
+        await self.send(text_update(self.bot, "Cordless drill"))
+        self.assertIn("brand", self.bot.last_message["text"])
+        self.assertEqual(self.processor.calls, 1, "the photo from the chat is reused")
+        await self.send(text_update(self.bot, "Makita"))
+
+        item = self.inventory.list_items()[0]
+        self.assertEqual(item.name, "Cordless drill")
+        self.assertEqual(item.brand, "Makita")
+        self.assertIsNotNone(item.image)
+
+    async def test_ai_flow_accepts_the_suggestion(self):
+        self.register(FakeAdvisor())
+        await self.send(text_update(self.bot, "/add"))
+        self.assertIn("AI", self.bot.last_message["text"])
+
+        await self.send(callback_update(self.bot, "inv:aichoice:yes"))
+        self.assertIn("Describe the item", self.bot.last_message["text"])
+
+        await self.send(text_update(self.bot, "bosch cordless drill 18v"))
+        self.assertEqual(self.advisor.hints, ["bosch cordless drill 18v"])
+        suggestion = self.bot.last_message
+        self.assertIn("Cordless drill", suggestion["text"])
+        self.assertIn("Power tools", suggestion["text"])
+
+        await self.send(callback_update(self.bot, "inv:aiapply:accept"))
+        self.assertIn("photo", self.bot.last_message["text"])
+        await self.send(text_update(self.bot, "/skip"))
+
+        items = self.inventory.list_items()
+        self.assertEqual(len(items), 1)
+        item = items[0]
+        self.assertEqual(item.name, "Cordless drill")
+        self.assertEqual(item.brand, "Makita")
+        self.assertEqual(item.category, "Power tools")
+        self.assertEqual(item.quantity, 2)
+        self.assertTrue(item.is_restock_required)
+        self.assertEqual(item.notes, "18 V, two batteries")
+
+    async def test_ai_flow_change_title_keeps_the_other_fields(self):
+        self.register(FakeAdvisor())
+        await self.send(text_update(self.bot, "/add"))
+        await self.send(callback_update(self.bot, "inv:aichoice:yes"))
+        await self.send(text_update(self.bot, "bosch drill"))
+        await self.send(callback_update(self.bot, "inv:aiapply:change"))
+        self.assertIn("title you want", self.bot.last_message["text"].lower())
+
+        await self.send(text_update(self.bot, "My Bosch drill"))
+        self.assertIn("photo", self.bot.last_message["text"])
+        await self.send(text_update(self.bot, "/skip"))
+
+        item = self.inventory.list_items()[0]
+        self.assertEqual(item.name, "My Bosch drill")
+        self.assertEqual(item.brand, "Makita")
+        self.assertEqual(item.category, "Power tools")
+
+    async def test_ai_declined_goes_straight_to_the_name(self):
+        self.register(FakeAdvisor())
+        await self.send(text_update(self.bot, "/add"))
+        await self.send(callback_update(self.bot, "inv:aichoice:no"))
+
+        self.assertIn("called", self.bot.last_message["text"])
+        self.assertEqual(self.advisor.hints, [])
+
+    async def test_ai_failure_falls_back_to_manual_name(self):
+        self.register(FakeAdvisor(error=AiError("The AI service refused (HTTP 500)")))
+        await self.send(text_update(self.bot, "/add"))
+        await self.send(callback_update(self.bot, "inv:aichoice:yes"))
+        await self.send(text_update(self.bot, "some item"))
+
+        self.assertTrue(any("AI service refused" in edit["text"] for edit in self.bot.edits))
+        self.assertIn("called", self.bot.last_message["text"])
+        await self.send(text_update(self.bot, "Manual item"))
+        self.assertIn("photo", self.bot.last_message["text"])
+
+    async def test_edit_updates_category_quantity_and_restock(self):
+        item = self.inventory.seed("Drill")
+
+        await self.send(callback_update(self.bot, f"inv:set:{item.note_id}:category"))
+        await self.send(text_update(self.bot, "Drill bits"))
+        self.assertEqual(self.inventory.get_item(item.note_id).category, "Drill bits")
+
+        await self.send(callback_update(self.bot, f"inv:set:{item.note_id}:quantity"))
+        await self.send(text_update(self.bot, "seven"))
+        self.assertIn("whole number", self.bot.last_message["text"])
+        await self.send(text_update(self.bot, "7"))
+        self.assertEqual(self.inventory.get_item(item.note_id).quantity, 7)
+
+        await self.send(callback_update(self.bot, f"inv:set:{item.note_id}:restock"))
+        await self.send(text_update(self.bot, "yes"))
+        self.assertTrue(self.inventory.get_item(item.note_id).is_restock_required)
+
+    async def test_details_show_the_new_fields(self):
+        self.inventory.seed(
+            "Drill", "Makita", category="Power tools", quantity=3, is_restock_required=True
+        )
+        await self.send(text_update(self.bot, "/details Drill"))
+
+        text = self.bot.last_message["text"]
+        self.assertIn("Power tools", text)
+        self.assertIn("Quantity: 3", text)
+        self.assertIn("Restock required: yes", text)
 
     async def test_add_asks_for_name_then_photo_then_brand(self):
         await self.send(text_update(self.bot, "/add"))

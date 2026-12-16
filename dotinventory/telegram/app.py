@@ -9,6 +9,7 @@ from telegram import BotCommand
 from telegram.error import TelegramError
 from telegram.ext import Application, ApplicationBuilder, BaseHandler
 
+from ..ai import ItemAdvisor
 from ..inventory import InventoryService
 from ..ports import ImageProcessor
 from .handlers import InventoryHandlers, handle_error
@@ -21,9 +22,10 @@ def build_handlers(
     processor: ImageProcessor,
     inventory: InventoryService | None = None,
     options: BotOptions | None = None,
+    advisor: ItemAdvisor | None = None,
 ) -> list[BaseHandler]:
     """Handlers for a host bot to register itself."""
-    return InventoryHandlers(processor, inventory, options).handlers()
+    return InventoryHandlers(processor, inventory, options, advisor).handlers()
 
 
 def register_handlers(
@@ -32,11 +34,12 @@ def register_handlers(
     inventory: InventoryService | None = None,
     options: BotOptions | None = None,
     *,
+    advisor: ItemAdvisor | None = None,
     group: int | None = None,
 ) -> list[BaseHandler]:
     """Add the inventory handlers to an existing python-telegram-bot app."""
     options = options or BotOptions()
-    handlers = build_handlers(processor, inventory, options)
+    handlers = build_handlers(processor, inventory, options, advisor)
     target_group = options.group if group is None else group
     for handler in handlers:
         app.add_handler(handler, group=target_group)
@@ -122,6 +125,7 @@ def build_application(
     inventory: InventoryService | None = None,
     options: BotOptions | None = None,
     *,
+    advisor: ItemAdvisor | None = None,
     install_error_handler: bool = True,
 ) -> Application:
     """Standalone bot: builds the app, warms the model and wires everything."""
@@ -140,5 +144,5 @@ def build_application(
         .post_init(_make_post_init(processor, inventory, options))
         .build()
     )
-    register_handlers(app, processor, inventory, options)
+    register_handlers(app, processor, inventory, options, advisor=advisor)
     return app

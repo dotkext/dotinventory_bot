@@ -11,22 +11,24 @@ BOT_NAME = "dotInventory"
 DEFAULT_START = (
     f"<b>{BOT_NAME}</b>\n"
     "Inventory for things, with clean product photos.\n\n"
-    "<b>/add</b> — name an item, then send a photo (optional)\n"
+    "<b>/add</b> — add an item (AI can suggest the details)\n"
     "<b>/list</b> — browse the inventory\n"
     "<b>/details</b> — one item, with its photo\n"
-    "<b>/edit</b> — change an item's title, brand or notes\n"
+    "<b>/edit</b> — change title, brand, category, quantity, restock or notes\n"
     "<b>/delete</b> — remove an item\n\n"
-    "Or just send any photo: I'll remove its background and send it back."
+    "Or just send any photo: I'll ask whether to store it as an item or only remove "
+    "the background."
 )
 
 DEFAULT_HELP = (
     "<b>How it works</b>\n\n"
-    "• /add asks for a name, an optional photo, then a brand. The photo's "
-    "background is removed before it is stored.\n"
+    "• /add can ask the AI for the details first, then asks for a name, an optional "
+    "photo and a brand. The photo's background is removed before it is stored.\n"
+    "• Send a photo at any time: choose to add it as a new item or to just get the "
+    "transparent PNG back.\n"
     "• /list shows the items; tap one for its details and photo.\n"
     "• /edit changes a field, with the current value shown.\n"
-    "• /delete moves an item to Trilium's trash after a confirmation.\n"
-    "• Send a bare photo to get a transparent PNG back without storing it.\n\n"
+    "• /delete moves an item to Trilium's trash after a confirmation.\n\n"
     "Up to {concurrency} image(s) are processed at a time, and files are "
     "limited to {max_mb:g} MB."
 )
@@ -36,7 +38,7 @@ DEFAULT_HELP = (
 class Texts:
     start: str = DEFAULT_START
     help: str = DEFAULT_HELP
-    hint: str = "Use /add, /list or /details, or send a photo to cut out."
+    hint: str = "Use /add, /list or /details, or send a photo."
     private: str = "Sorry, this bot is private."
     cancel_done: str = "Cancelled."
 
@@ -52,6 +54,34 @@ class Texts:
     generic_error: str = "⚠️ Something broke while processing that image."
     send_failed: str = "⚠️ Telegram rejected the result, probably because of its size."
     request_failed: str = "⚠️ {error}"
+
+    incoming_choice: str = "What should I do with this photo?"
+    btn_add_item: str = "➕ Add as new item"
+    btn_just_cut: str = "✂️ Just remove background"
+    incoming_expired: str = "That photo is no longer available. Send it again."
+
+    ai_offer: str = "Gather information about the item with AI?"
+    btn_ai_yes: str = "✨ Yes, use AI"
+    btn_ai_no: str = "✏️ No, I'll type it"
+    ai_button_expected: str = "Tap ✨ Yes or ✏️ No above."
+    ai_hint_prompt: str = (
+        "Describe the item in a few words (for example: bosch cordless drill 18v)."
+    )
+    ai_bad_hint: str = "Send a few words about the item first."
+    ai_thinking: str = "✨ Asking the AI…"
+    ai_failed: str = "⚠️ {error} Let's continue without AI."
+    ai_suggestion: str = (
+        "<b>✨ Suggested item</b>\n"
+        "Title: <b>{title}</b>\n"
+        "Brand: {brand}\n"
+        "Category: {category}\n"
+        "Quantity: {quantity}\n"
+        "Restock required: {restock}\n"
+        "Notes: {notes}"
+    )
+    btn_ai_accept: str = "✅ Use “{title}”"
+    btn_ai_change: str = "✏️ Change title"
+    ai_change_prompt: str = "Send the title you want to use instead."
 
     add_name_prompt: str = "What is the item called?"
     add_brand_prompt: str = "Which brand is it? Send /skip to leave it empty."
@@ -81,15 +111,28 @@ class Texts:
         "Send the new brand for <b>{name}</b> (currently “{value}”). Send - to clear it, "
         "/cancel to stop."
     )
+    edit_category_prompt: str = (
+        "Send the new category for <b>{name}</b> (currently “{value}”). Send - to clear it, "
+        "/cancel to stop."
+    )
+    edit_quantity_prompt: str = (
+        "Send the new quantity for <b>{name}</b> as a whole number (currently {value}). "
+        "/cancel to stop."
+    )
+    edit_restock_prompt: str = (
+        "Should <b>{name}</b> be restocked? Send yes or no (currently {value}). /cancel to stop."
+    )
     edit_notes_prompt: str = (
         "Send the new notes for <b>{name}</b>. Send - to clear them, /cancel to stop.\n\n"
         "<i>Currently:</i> {value}"
     )
+    bad_quantity: str = "Send a whole number, for example 3."
+    bad_restock: str = "Send yes or no."
     updated: str = "✅ Updated <b>{name}</b>."
     inventory_unavailable: str = (
         "The inventory is not connected. Set TRILIUM_URL and TRILIUM_TOKEN, then restart."
     )
-    unchanged: str = "Nothing changed."
+    stale_choice: str = "That question has expired. Start again with /add."
 
     btn_add: str = "➕ Add item"
     btn_list: str = "📋 List items"

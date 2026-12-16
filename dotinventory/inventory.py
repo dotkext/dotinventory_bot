@@ -32,6 +32,9 @@ class InventoryItem:
     notes: str = ""
     image: InventoryImage | None = None
     url: str = ""
+    category: str = ""
+    quantity: int | None = None
+    is_restock_required: bool = False
 
     @property
     def label(self) -> str:
@@ -61,6 +64,9 @@ class InventoryService(Protocol):
         *,
         brand: str = "",
         notes: str = "",
+        category: str = "",
+        quantity: int | None = None,
+        is_restock_required: bool = False,
         image: bytes | None = None,
         mime: str = "image/png",
     ) -> InventoryItem: ...
@@ -72,6 +78,9 @@ class InventoryService(Protocol):
         name: str | None = None,
         brand: str | None = None,
         notes: str | None = None,
+        category: str | None = None,
+        quantity: int | None = None,
+        is_restock_required: bool | None = None,
     ) -> InventoryItem: ...
 
     def delete_item(self, note_id: str) -> None: ...

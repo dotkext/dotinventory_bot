@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from dataclasses import replace
 from datetime import datetime, timezone
 
 from PIL import Image, ImageDraw
@@ -10,6 +11,7 @@ from telegram import Chat, File, Message, Update
 from telegram.ext import CallbackContext
 
 from dotinventory import InventoryImage, InventoryItem, ProcessedImage
+from dotinventory.ai import ItemSuggestion
 from dotinventory.inventory import DuplicateItem, ItemNotFound
 from dotinventory.trilium import TriliumConfig, TriliumError, TriliumNotFound
 
@@ -63,6 +65,9 @@ class FakeInventory:
         notes: str = "",
         image: bytes | None = None,
         url: str = "",
+        category: str = "",
+        quantity: int | None = None,
+        is_restock_required: bool = False,
     ):
         item = InventoryItem(
             note_id=self._id(),
@@ -71,19 +76,14 @@ class FakeInventory:
             added="2026-12-13 10:00",
             notes=notes,
             url=url,
+            category=category,
+            quantity=quantity,
+            is_restock_required=is_restock_required,
         )
         if image:
             attachment = f"att{self._seq}"
             self.blobs[attachment] = image
-            item = InventoryItem(
-                note_id=item.note_id,
-                name=name,
-                brand=brand,
-                added=item.added,
-                notes=notes,
-                image=InventoryImage(attachment, f"{name}.png", "image/png"),
-                url=url,
-            )
+            item = replace(item, image=InventoryImage(attachment, f"{name}.png", "image/png"))
         self.items[item.note_id] = item
         return item
 
@@ -109,13 +109,23 @@ class FakeInventory:
         *,
         brand: str = "",
         notes: str = "",
+        category: str = "",
+        quantity: int | None = None,
+        is_restock_required: bool = False,
         image: bytes | None = None,
         mime: str = "image/png",
     ) -> InventoryItem:
         if any(item.name.casefold() == name.casefold() for item in self.items.values()):
             raise DuplicateItem(f"{name} exists")
-        created = self.seed(name, brand=brand, notes=notes, image=image)
-        return created
+        return self.seed(
+            name,
+            brand=brand,
+            notes=notes,
+            image=image,
+            category=category,
+            quantity=quantity,
+            is_restock_required=is_restock_required,
+        )
 
     def update_item(
         self,
@@ -124,16 +134,25 @@ class FakeInventory:
         name: str | None = None,
         brand: str | None = None,
         notes: str | None = None,
+        category: str | None = None,
+        quantity: int | None = None,
+        is_restock_required: bool | None = None,
     ) -> InventoryItem:
         item = self.get_item(note_id)
-        updated = InventoryItem(
-            note_id=item.note_id,
-            name=name if name is not None else item.name,
-            brand=brand if brand is not None else item.brand,
-            added=item.added,
-            notes=notes if notes is not None else item.notes,
-            image=item.image,
-        )
+        changes: dict[str, object] = {}
+        if name is not None:
+            changes["name"] = name
+        if brand is not None:
+            changes["brand"] = brand
+        if notes is not None:
+            changes["notes"] = notes
+        if category is not None:
+            changes["category"] = category
+        if quantity is not None:
+            changes["quantity"] = quantity
+        if is_restock_required is not None:
+            changes["is_restock_required"] = is_restock_required
+        updated = replace(item, **changes)
         self.items[note_id] = updated
         return updated
 
@@ -401,6 +420,30 @@ def callback_update(bot, data: str, user_id: int = 42) -> Update:
             },
         },
     )
+
+
+class FakeAdvisor:
+    """Stands in for the AI: returns a canned suggestion and records hints."""
+
+    def __init__(
+        self, suggestion: ItemSuggestion | None = None, error: Exception | None = None
+    ) -> None:
+        self.suggestion = suggestion or ItemSuggestion(
+            title="Cordless drill",
+            brand="Makita",
+            category="Power tools",
+            quantity=2,
+            is_restock_required=True,
+            notes="18 V, two batteries",
+        )
+        self.error = error
+        self.hints: list[str] = []
+
+    def suggest_item(self, hint: str) -> ItemSuggestion:
+        self.hints.append(hint)
+        if self.error is not None:
+            raise self.error
+        return self.suggestion
 
 
 def handler_for(app, update: Update):

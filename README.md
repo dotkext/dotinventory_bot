@@ -4,9 +4,11 @@ Telegram bot **@dotinventory_bot** for a small inventory of things, where every
 item photo has its background removed locally. Items live in
 [Trilium](https://triliumnotes.org) under `Workshop/Inventory`.
 
-Send a photo, get a transparent PNG. `/add` stores a named item with an
-optional photo, `/list` browses the inventory, `/details` shows one item with
-its picture, and `/edit` changes its title, brand or notes.
+Send a photo and choose: store it as a new inventory item, or just get a
+transparent PNG back. `/add` can ask an OpenAI-compatible AI (OpenAI, DeepSeek)
+to suggest the item's details first, `/list` browses the inventory, `/details`
+shows one item with its picture, and `/edit` changes its title, brand,
+category, quantity, restock flag or notes.
 
 ## What it does
 
@@ -15,24 +17,40 @@ its picture, and `/edit` changes its title, brand or notes.
 - **Inventory in Trilium** through its ETAPI. Each item is a child note of the
   inventory note, so the existing table view keeps working: the note title is
   the `Title` column and a `brand` label is the `brand` column.
-- **Transparent cutouts** stored as image attachments on the item note.
+- **Transparent cutouts** stored as image attachments on the item note and
+  embedded in its content.
+- **Optional AI suggestions** from any OpenAI-compatible chat completions
+  endpoint (`AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL`): title, brand, category,
+  quantity, restock flag and notes, shown for approval before anything is saved.
 - **Commands** with inline keyboards, not a wall of text.
 
 ## Commands
 
 | Command | What happens |
 | --- | --- |
-| *(send a photo)* | Background is removed; the preview and the transparent PNG come back, nothing is stored |
-| `/add` | Asks for the name, then an optional photo, then the brand. The photo is cut out and stored with the item |
+| *(send a photo)* | Asks whether to add it as a new item or just remove the background; the cutout comes back as a preview and a transparent PNG, nothing is stored unless you add it |
+| `/add` | With AI configured, asks whether AI should suggest the details (a short description, then the suggested title to accept or change). Then asks for the name, an optional photo, and the brand if AI did not supply one. The photo is cut out and stored with the item |
 | `/list` | Paged list of items; tap one for details and the photo |
-| `/details [name]` | Details for one item; without a name it shows the picker |
-| `/edit [name]` | Menu to change the title, the brand or the notes; the current value is shown |
+| `/details [name]` | Details for one item, including category, quantity and restock flag; without a name it shows the picker |
+| `/edit [name]` | Menu to change the title, brand, category, quantity, restock flag or notes; the current value is shown |
 | `/delete [name]` | Picks an item, asks for confirmation, then moves it to Trilium's trash |
 | `/skip` | In the add flow: skip the brand, or store the item without a photo |
 | `/cancel` | Abandon whatever the bot is asking for |
 
-Items are added with `inventoryItem` and `brand` labels, so a Trilium table
-collection on the inventory note renders them as rows.
+Items are added with `inventoryItem`, `brand`, `category`, `quantity` and
+`isRestockRequired` (`true`/`false`) labels, so a Trilium table collection on
+the inventory note can render them as columns.
+
+### AI suggestions
+
+Set `AI_API_KEY` (and `AI_BASE_URL` / `AI_MODEL`) to enable the optional AI step
+in `/add`. OpenAI and DeepSeek both work; any OpenAI-compatible
+`/chat/completions` endpoint does. The bot sends a short text description, asks
+for a JSON object and shows the suggestion with **Use "<title>"** and
+**Change title** buttons. Accepting fills title, brand, category, quantity,
+restock flag and notes; changing the title keeps the other suggested fields. If
+the request fails the bot says why and continues with the manual name prompt.
+With `AI_API_KEY` empty the AI question is skipped entirely.
 
 On startup the bot publishes its command list to Telegram, so typing `/` lists
 them; `/help` adds buttons for Add, List, Details, Edit and Delete.
@@ -43,10 +61,11 @@ Three layers, each usable on its own:
 
 ```
 dotinventory/            imaging core: model, encoding, previews. No Telegram.
+dotinventory/ai.py       OpenAI-compatible client for item suggestions
 dotinventory/inventory.py  item model + the InventoryService contract
 dotinventory/trilium/    ETAPI client and the Trilium inventory
 dotinventory/telegram/   commands, flows, keyboards. No Trilium.
-run_bot.py               wiring: env -> model + inventory + bot
+run_bot.py               wiring: env -> model + inventory + AI + bot
 ```
 
 The Telegram layer talks to two protocols (`dotinventory.ports.ImageProcessor`
@@ -223,6 +242,10 @@ Compose file passes the environment through, so production never needs a file.
 | `TRILIUM_PUBLIC_URL` | `TRILIUM_URL` | Browser-facing URL for the "Open in Trilium" button |
 | `TRILIUM_VERIFY_TLS` | `1` | `0` for self-signed certificates |
 | `TRILIUM_TIMEOUT_S` | `20` | ETAPI timeout |
+| `AI_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible endpoint; DeepSeek uses `https://api.deepseek.com` |
+| `AI_API_KEY` | empty | Key for that endpoint; empty disables the AI step |
+| `AI_MODEL` | `gpt-4o-mini` | Model name, e.g. `deepseek-chat` |
+| `AI_TIMEOUT_S` | `30` | AI request timeout |
 | `ALLOWED_USER_IDS` | empty | Comma-separated ids; empty means anyone |
 | `MAX_CONCURRENT` | `2` | Images processed in parallel |
 | `MAX_INPUT_MB` | `20` | Upload cap (Telegram bots cannot fetch more) |

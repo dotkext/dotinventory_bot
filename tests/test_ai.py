@@ -1,3 +1,4 @@
+import base64
 import json
 import unittest
 
@@ -63,7 +64,8 @@ class AiClientTests(unittest.TestCase):
             )
         )
 
-        suggestion = client.suggest_item("bosch cordless drill 18v")
+        photo = b"\xff\xd8jpeg-bytes"
+        suggestion = client.suggest_item(photo, "image/jpeg")
 
         self.assertEqual(
             suggestion,
@@ -82,7 +84,13 @@ class AiClientTests(unittest.TestCase):
         body = call["kwargs"]["json"]
         self.assertEqual(body["model"], "deepseek-chat")
         self.assertEqual(body["response_format"], {"type": "json_object"})
-        self.assertEqual(body["messages"][1]["content"], "bosch cordless drill 18v")
+        content = body["messages"][1]["content"]
+        self.assertEqual(content[0]["type"], "text")
+        self.assertEqual(content[1]["type"], "image_url")
+        encoded = base64.b64encode(photo).decode("ascii")
+        self.assertEqual(
+            content[1]["image_url"]["url"], f"data:image/jpeg;base64,{encoded}"
+        )
 
     def test_retries_without_json_mode_after_a_400(self):
         client, session = client_with(
@@ -90,7 +98,7 @@ class AiClientTests(unittest.TestCase):
             completion({"title": "Drill"}),
         )
 
-        suggestion = client.suggest_item("drill")
+        suggestion = client.suggest_item(b"img")
 
         self.assertEqual(suggestion.title, "Drill")
         self.assertIn("response_format", session.calls[0]["kwargs"]["json"])
@@ -101,7 +109,7 @@ class AiClientTests(unittest.TestCase):
             completion({"title": " Drill ", "quantity": "3", "is_restock_required": "yes"})
         )
 
-        suggestion = client.suggest_item("drill")
+        suggestion = client.suggest_item(b"img")
 
         self.assertEqual(suggestion.title, "Drill")
         self.assertEqual(suggestion.quantity, 3)
@@ -110,38 +118,38 @@ class AiClientTests(unittest.TestCase):
     def test_missing_quantity_stays_unset(self):
         client, _ = client_with(completion({"title": "Drill"}))
 
-        self.assertIsNone(client.suggest_item("drill").quantity)
+        self.assertIsNone(client.suggest_item(b"img").quantity)
 
     def test_fenced_json_is_accepted(self):
         client, _ = client_with(completion({}, raw='```json\n{"title": "Drill"}\n```'))
 
-        self.assertEqual(client.suggest_item("drill").title, "Drill")
+        self.assertEqual(client.suggest_item(b"img").title, "Drill")
 
     def test_401_names_the_key(self):
         client, _ = client_with(FakeResponse(401, {"error": {"message": "bad key"}}))
 
         with self.assertRaises(AiError) as caught:
-            client.suggest_item("drill")
+            client.suggest_item(b"img")
         self.assertIn("AI_API_KEY", str(caught.exception))
 
     def test_unreadable_answer(self):
         client, _ = client_with(completion({}, raw="sorry, I cannot help with that"))
 
         with self.assertRaises(AiError):
-            client.suggest_item("drill")
+            client.suggest_item(b"img")
 
     def test_unreachable_service(self):
         client, _ = client_with(requests.ConnectionError("refused"))
 
         with self.assertRaises(AiError) as caught:
-            client.suggest_item("drill")
+            client.suggest_item(b"img")
         self.assertIn("Could not reach the AI service", str(caught.exception))
 
-    def test_empty_hint_is_refused_locally(self):
+    def test_empty_image_is_refused_locally(self):
         client, session = client_with()
 
         with self.assertRaises(AiError):
-            client.suggest_item("   ")
+            client.suggest_item(b"")
         self.assertEqual(session.calls, [])
 
 

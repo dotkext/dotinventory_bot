@@ -19,9 +19,11 @@ category, quantity, restock flag or notes.
   the `Title` column and a `brand` label is the `brand` column.
 - **Transparent cutouts** stored as image attachments on the item note and
   embedded in its content.
-- **Optional AI suggestions** from any OpenAI-compatible chat completions
-  endpoint (`AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL`): title, brand, category,
-  quantity, restock flag and notes, shown for approval before anything is saved.
+- **Optional AI suggestions from the photo** via any OpenAI-compatible vision
+  chat completions endpoint (`AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL`). The
+  background is removed first, then the cutout is sent to the model, which
+  proposes title, brand, category, quantity, restock flag and notes for
+  approval before anything is saved.
 - **Commands** with inline keyboards, not a wall of text.
 
 ## Commands
@@ -29,7 +31,7 @@ category, quantity, restock flag or notes.
 | Command | What happens |
 | --- | --- |
 | *(send a photo)* | Asks whether to add it as a new item or just remove the background; the cutout comes back as a preview and a transparent PNG, nothing is stored unless you add it |
-| `/add` | With AI configured, asks whether AI should suggest the details (a short description, then the suggested title to accept or change). Then asks for the name, an optional photo, and the brand if AI did not supply one. The photo is cut out and stored with the item |
+| `/add` | With AI configured, asks whether AI should suggest the details. On yes it asks for a photo, removes the background, sends the cutout to the AI and shows the suggested title to accept or change. Then asks for the name (if not accepted) and the brand (if AI did not supply one). The cutout is stored with the item |
 | `/list` | Paged list of items; tap one for details and the photo |
 | `/details [name]` | Details for one item, including category, quantity and restock flag; without a name it shows the picker |
 | `/edit [name]` | Menu to change the title, brand, category, quantity, restock flag or notes; the current value is shown |
@@ -44,13 +46,27 @@ the inventory note can render them as columns.
 ### AI suggestions
 
 Set `AI_API_KEY` (and `AI_BASE_URL` / `AI_MODEL`) to enable the optional AI step
-in `/add`. OpenAI and DeepSeek both work; any OpenAI-compatible
-`/chat/completions` endpoint does. The bot sends a short text description, asks
-for a JSON object and shows the suggestion with **Use "<title>"** and
-**Change title** buttons. Accepting fills title, brand, category, quantity,
-restock flag and notes; changing the title keeps the other suggested fields. If
-the request fails the bot says why and continues with the manual name prompt.
-With `AI_API_KEY` empty the AI question is skipped entirely.
+in `/add`. The endpoint must accept image input in OpenAI's vision format
+(`image_url` with a base64 data URL); `gpt-4o-mini` and other vision models do.
+
+The AI reads the **cutout**, not the raw photo: the bot removes the background
+first (same model as everything else), flattens the transparent PNG onto white
+as a JPEG of at most 1024 px, sends it with a request for a JSON object and
+shows the suggestion with **Use "<title>"** and **Change title** buttons.
+Accepting fills title, brand, category, quantity, restock flag and notes;
+changing the title keeps the other suggested fields. The cutout already made is
+kept as the item's photo either way.
+
+If you skip the photo, or the AI request fails (wrong key, text-only model,
+network), the bot says why and continues with the manual name prompt; the
+incoming-photo "Add as new item" button reuses that photo, so accepting a
+suggestion there creates the item straight away. With `AI_API_KEY` empty the AI
+question is skipped entirely.
+
+DeepSeek note: `deepseek-chat` is text-only; pointing `AI_BASE_URL` at DeepSeek
+with that model returns an error and the bot falls back to the manual flow. Use
+a vision-capable model (OpenAI or another compatible provider) for AI
+suggestions from photos.
 
 On startup the bot publishes its command list to Telegram, so typing `/` lists
 them; `/help` adds buttons for Add, List, Details, Edit and Delete.

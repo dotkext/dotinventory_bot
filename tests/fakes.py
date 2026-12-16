@@ -437,10 +437,12 @@ class FakeAdvisor:
             notes="18 V, two batteries",
         )
         self.error = error
-        self.hints: list[str] = []
+        self.images: list[bytes] = []
+        self.mimes: list[str] = []
 
-    def suggest_item(self, hint: str) -> ItemSuggestion:
-        self.hints.append(hint)
+    def suggest_item(self, image: bytes, mime: str = "image/png") -> ItemSuggestion:
+        self.images.append(image)
+        self.mimes.append(mime)
         if self.error is not None:
             raise self.error
         return self.suggestion

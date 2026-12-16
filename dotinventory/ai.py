@@ -6,6 +6,7 @@ Works with OpenAI and any compatible endpoint such as DeepSeek: configure
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import os
@@ -23,17 +24,23 @@ LOG = logging.getLogger(__name__)
 _FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 
 SYSTEM_PROMPT = (
-    "You catalogue workshop inventory items. "
+    "You catalogue workshop inventory items from a product photo. "
+    "The photo shows one item with its background removed. "
     "Reply with a JSON object only, no prose, using exactly these keys:\n"
     '{"title": string, "brand": string, "category": string, "quantity": integer, '
     '"is_restock_required": boolean, "notes": string}\n'
-    "- title: short item name in the user's language, at most 60 characters, without the brand\n"
-    "- brand: manufacturer, or an empty string if unknown\n"
+    "- title: short item name, at most 60 characters, without the brand; use the language "
+    "visible on the item or its packaging, otherwise English\n"
+    "- brand: manufacturer you can read on the item or recognise, or an empty string if unknown\n"
     "- category: one or two words such as 'Power tools', 'Drill bits' or 'Fasteners'\n"
-    "- quantity: whole number, 1 if the user did not say\n"
-    "- is_restock_required: true only when the user says it is missing or needs restocking\n"
-    "- notes: one or two short sentences with the useful details the user gave, or an empty string"
+    "- quantity: whole number, 1 unless the photo clearly shows several identical items\n"
+    "- is_restock_required: true only when the photo suggests the item is damaged, empty or "
+    "nearly used up; otherwise false\n"
+    "- notes: one short sentence with the useful visible details such as size, voltage or "
+    "material, or an empty string"
 )
+
+USER_PROMPT = "Identify the item in this photo and fill the JSON object."
 
 
 class AiError(ProcessingError):
@@ -82,9 +89,9 @@ class ItemSuggestion:
 
 @runtime_checkable
 class ItemAdvisor(Protocol):
-    """Turns a short description into suggested item fields. Blocking."""
+    """Turns a product image into suggested item fields. Blocking."""
 
-    def suggest_item(self, hint: str) -> ItemSuggestion: ...
+    def suggest_item(self, image: bytes, mime: str = "image/png") -> ItemSuggestion: ...
 
 
 class AiClient:
@@ -94,16 +101,25 @@ class AiClient:
         self.config = config
         self._session = session or requests.Session()
 
-    def suggest_item(self, hint: str) -> ItemSuggestion:
-        hint = hint.strip()
-        if not hint:
-            raise AiError("Tell me a few words about the item first.")
+    def suggest_item(self, image: bytes, mime: str = "image/png") -> ItemSuggestion:
+        if not image:
+            raise AiError("There is no image to analyse.")
         if not self.config.configured:
             raise AiError("AI is not configured. Set AI_API_KEY.")
 
+        encoded = base64.b64encode(image).decode("ascii")
         messages = [
             {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": hint[:1500]},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": USER_PROMPT},
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:{mime};base64,{encoded}"},
+                    },
+                ],
+            },
         ]
         body = self._chat(messages)
         content = _content_of(body)

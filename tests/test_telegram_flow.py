@@ -89,23 +89,25 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(item.brand, "Makita")
         self.assertIsNotNone(item.image)
 
-    async def test_ai_flow_accepts_the_suggestion(self):
+    async def test_ai_flow_analyses_the_cutout_and_accepts_the_suggestion(self):
         self.register(FakeAdvisor())
         await self.send(text_update(self.bot, "/add"))
         self.assertIn("AI", self.bot.last_message["text"])
 
         await self.send(callback_update(self.bot, "inv:aichoice:yes"))
-        self.assertIn("Describe the item", self.bot.last_message["text"])
+        self.assertIn("photo", self.bot.last_message["text"].lower())
+        self.assertEqual(len(self.advisor.images), 0, "the AI must not run before the photo")
 
-        await self.send(text_update(self.bot, "bosch cordless drill 18v"))
-        self.assertEqual(self.advisor.hints, ["bosch cordless drill 18v"])
+        await self.send(photo_update(self.bot))
+        self.assertEqual(self.processor.calls, 1, "the background is removed first")
+        self.assertEqual(self.advisor.mimes, ["image/jpeg"])
+        self.assertTrue(self.advisor.images[0].startswith(b"\xff\xd8"), "a JPEG reaches the AI")
+
         suggestion = self.bot.last_message
         self.assertIn("Cordless drill", suggestion["text"])
         self.assertIn("Power tools", suggestion["text"])
 
         await self.send(callback_update(self.bot, "inv:aiapply:accept"))
-        self.assertIn("photo", self.bot.last_message["text"])
-        await self.send(text_update(self.bot, "/skip"))
 
         items = self.inventory.list_items()
         self.assertEqual(len(items), 1)
@@ -116,23 +118,23 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(item.quantity, 2)
         self.assertTrue(item.is_restock_required)
         self.assertEqual(item.notes, "18 V, two batteries")
+        self.assertIsNotNone(item.image)
 
-    async def test_ai_flow_change_title_keeps_the_other_fields(self):
+    async def test_ai_flow_change_title_keeps_image_and_other_fields(self):
         self.register(FakeAdvisor())
         await self.send(text_update(self.bot, "/add"))
         await self.send(callback_update(self.bot, "inv:aichoice:yes"))
-        await self.send(text_update(self.bot, "bosch drill"))
+        await self.send(photo_update(self.bot))
         await self.send(callback_update(self.bot, "inv:aiapply:change"))
         self.assertIn("title you want", self.bot.last_message["text"].lower())
 
         await self.send(text_update(self.bot, "My Bosch drill"))
-        self.assertIn("photo", self.bot.last_message["text"])
-        await self.send(text_update(self.bot, "/skip"))
 
         item = self.inventory.list_items()[0]
         self.assertEqual(item.name, "My Bosch drill")
         self.assertEqual(item.brand, "Makita")
         self.assertEqual(item.category, "Power tools")
+        self.assertIsNotNone(item.image)
 
     async def test_ai_declined_goes_straight_to_the_name(self):
         self.register(FakeAdvisor())
@@ -140,18 +142,57 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         await self.send(callback_update(self.bot, "inv:aichoice:no"))
 
         self.assertIn("called", self.bot.last_message["text"])
-        self.assertEqual(self.advisor.hints, [])
+        self.assertEqual(self.advisor.images, [])
 
     async def test_ai_failure_falls_back_to_manual_name(self):
         self.register(FakeAdvisor(error=AiError("The AI service refused (HTTP 500)")))
         await self.send(text_update(self.bot, "/add"))
         await self.send(callback_update(self.bot, "inv:aichoice:yes"))
-        await self.send(text_update(self.bot, "some item"))
+        await self.send(photo_update(self.bot))
 
         self.assertTrue(any("AI service refused" in edit["text"] for edit in self.bot.edits))
         self.assertIn("called", self.bot.last_message["text"])
         await self.send(text_update(self.bot, "Manual item"))
-        self.assertIn("photo", self.bot.last_message["text"])
+        self.assertIn("brand", self.bot.last_message["text"])
+        await self.send(text_update(self.bot, "/skip"))
+
+        item = self.inventory.list_items()[0]
+        self.assertEqual(item.name, "Manual item")
+        self.assertIsNotNone(item.image, "the cutout survives an AI failure")
+
+    async def test_ai_without_a_photo_falls_back_to_manual(self):
+        self.register(FakeAdvisor())
+        await self.send(text_update(self.bot, "/add"))
+        await self.send(callback_update(self.bot, "inv:aichoice:yes"))
+        await self.send(text_update(self.bot, "/skip"))
+        self.assertIn("called", self.bot.last_message["text"])
+
+        await self.send(text_update(self.bot, "Ladder"))
+        self.assertIn("brand", self.bot.last_message["text"])
+        await self.send(text_update(self.bot, "/skip"))
+
+        item = self.inventory.list_items()[0]
+        self.assertEqual(item.name, "Ladder")
+        self.assertIsNone(item.image)
+        self.assertEqual(self.advisor.images, [])
+
+    async def test_photo_choice_add_with_ai_uses_that_photo(self):
+        self.register(FakeAdvisor())
+        await self.send(photo_update(self.bot))
+        add_data = self.bot.last_message["reply_markup"].inline_keyboard[0][0].callback_data
+        await self.send(callback_update(self.bot, add_data))
+        self.assertIn("AI", self.bot.last_message["text"])
+
+        await self.send(callback_update(self.bot, "inv:aichoice:yes"))
+        self.assertEqual(self.processor.calls, 1)
+        self.assertEqual(len(self.advisor.images), 1)
+        self.assertIn("Cordless drill", self.bot.last_message["text"])
+
+        await self.send(callback_update(self.bot, "inv:aiapply:accept"))
+        item = self.inventory.list_items()[0]
+        self.assertEqual(item.name, "Cordless drill")
+        self.assertEqual(item.brand, "Makita")
+        self.assertIsNotNone(item.image)
 
     async def test_edit_updates_category_quantity_and_restock(self):
         item = self.inventory.seed("Drill")

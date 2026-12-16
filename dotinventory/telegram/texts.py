@@ -11,7 +11,7 @@ BOT_NAME = "dotInventory"
 DEFAULT_START = (
     f"<b>{BOT_NAME}</b>\n"
     "Inventory for things, with clean product photos.\n\n"
-    "<b>/add</b> — add an item (AI can suggest the details)\n"
+    "<b>/add</b> — add an item (AI can read the details from its photo)\n"
     "<b>/list</b> — browse the inventory\n"
     "<b>/details</b> — one item, with its photo\n"
     "<b>/edit</b> — change title, brand, category, quantity, restock or notes\n"
@@ -22,8 +22,9 @@ DEFAULT_START = (
 
 DEFAULT_HELP = (
     "<b>How it works</b>\n\n"
-    "• /add can ask the AI for the details first, then asks for a name, an optional "
-    "photo and a brand. The photo's background is removed before it is stored.\n"
+    "• /add can take a photo, remove its background, and ask the AI to suggest the "
+    "item's details from it before asking for a name and brand. The photo's background "
+    "is removed before it is stored.\n"
     "• Send a photo at any time: choose to add it as a new item or to just get the "
     "transparent PNG back.\n"
     "• /list shows the items; tap one for its details and photo.\n"
@@ -64,11 +65,11 @@ class Texts:
     btn_ai_yes: str = "✨ Yes, use AI"
     btn_ai_no: str = "✏️ No, I'll type it"
     ai_button_expected: str = "Tap ✨ Yes or ✏️ No above."
-    ai_hint_prompt: str = (
-        "Describe the item in a few words (for example: bosch cordless drill 18v)."
+    ai_image_prompt: str = (
+        "Send a photo of the item. I'll remove the background first, then the AI will "
+        "suggest its details from the cutout. Send /skip to type them manually."
     )
-    ai_bad_hint: str = "Send a few words about the item first."
-    ai_thinking: str = "✨ Asking the AI…"
+    ai_thinking: str = "✨ Asking the AI about the photo…"
     ai_failed: str = "⚠️ {error} Let's continue without AI."
     ai_suggestion: str = (
         "<b>✨ Suggested item</b>\n"

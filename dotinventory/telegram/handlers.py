@@ -41,13 +41,14 @@ MAX_NAME = 80
 _INCOMING_TTL_S = 3600.0
 _INCOMING_MAX = 64
 _MAX_QUANTITY = 1_000_000
+_AI_IMAGE_SIDE = 1024
 _YES = {"yes", "y", "true", "1", "on"}
 _NO = {"no", "n", "false", "0", "off"}
 
 
 @dataclass
 class _AddFlow:
-    stage: str = "name"  # ai -> hint -> suggest -> name -> image -> brand
+    stage: str = "name"  # ai -> image -> suggest -> name -> brand
     name: str = ""
     brand: str = ""
     category: str = ""
@@ -57,7 +58,8 @@ class _AddFlow:
     image: bytes | None = None
     mime: str = "image/png"
     preloaded: bytes | None = None
-    hint: str = ""
+    ai_requested: bool = False
+    no_image: bool = False
     suggestion: ItemSuggestion | None = None
     prompt_ids: list[int] = field(default_factory=list)
 
@@ -344,9 +346,19 @@ class InventoryHandlers:
         message = update.effective_message
         pending = self._pending.get(message.chat_id)
         if isinstance(pending, _AddFlow) and pending.stage == "image":
+            await self._drop_prompts(context, message.chat_id, pending)
+            if pending.ai_requested:
+                # The AI works from a photo; without one the flow continues manually.
+                pending.ai_requested = False
+                pending.no_image = True
+                pending.image = None
+                pending.preloaded = None
+                await self._fallback_to_name(
+                    context, message.chat_id, pending, reply_to=message.message_id
+                )
+                return
             pending.image = None
             pending.preloaded = None
-            await self._drop_prompts(context, message.chat_id, pending)
             await self._after_image(context, message.chat_id, pending, reply_to=message.message_id)
             return
         if isinstance(pending, _AddFlow) and pending.stage == "brand":
@@ -485,12 +497,23 @@ class InventoryHandlers:
             await _edit_quietly(query, self.texts.stale_choice)
             return
         await self._drop_prompts(context, chat_id, flow)
-        if choice == "yes":
-            flow.stage = "hint"
-            await self._ask(context, chat_id, self.texts.ai_hint_prompt, flow)
+        if choice != "yes":
+            flow.stage = "name"
+            await self._ask(context, chat_id, self.texts.add_name_prompt, flow)
             return
-        flow.stage = "name"
-        await self._ask(context, chat_id, self.texts.add_name_prompt, flow)
+
+        flow.ai_requested = True
+        if flow.image is None and flow.preloaded is not None:
+            if not await self._store_image(context, chat_id, flow, flow.preloaded):
+                flow.stage = "image"
+                await self._ask(context, chat_id, self.texts.ai_image_prompt, flow)
+                return
+            flow.preloaded = None
+        if flow.image is not None:
+            await self._request_suggestion(context, chat_id, flow)
+            return
+        flow.stage = "image"
+        await self._ask(context, chat_id, self.texts.ai_image_prompt, flow)
 
     async def _handle_ai_apply(
         self, context: ContextTypes.DEFAULT_TYPE, query, choice: str
@@ -524,54 +547,59 @@ class InventoryHandlers:
         self._apply_suggestion(flow, suggestion, include_title=True)
         await self._advance_to_image(context, chat_id, flow)
 
-    async def _take_hint(
-        self, message: Message, context: ContextTypes.DEFAULT_TYPE, pending: _AddFlow
+    async def _fallback_to_name(
+        self,
+        context: ContextTypes.DEFAULT_TYPE,
+        chat_id: int,
+        flow: _AddFlow,
+        *,
+        reply_to: int | None = None,
     ) -> None:
-        hint = (message.text or "").strip()
-        if not hint:
-            await message.reply_text(self.texts.ai_bad_hint)
-            return
-        pending.hint = hint[:500]
-        await self._drop_prompts(context, message.chat_id, pending)
+        flow.stage = "name"
+        await self._ask(context, chat_id, self.texts.add_name_prompt, flow, reply_to=reply_to)
 
-        status = await message.reply_text(self.texts.ai_thinking)
-        assert self.advisor is not None
+    async def _request_suggestion(
+        self,
+        context: ContextTypes.DEFAULT_TYPE,
+        chat_id: int,
+        flow: _AddFlow,
+        *,
+        reply_to: int | None = None,
+    ) -> None:
+        """Ask the AI about the cutout that is already on the flow."""
+        assert self.advisor is not None and flow.image is not None
+        status = await context.bot.send_message(
+            chat_id,
+            self.texts.ai_thinking,
+            reply_to_message_id=reply_to,
+            allow_sending_without_reply=True,
+        )
         try:
-            suggestion = await asyncio.to_thread(self.advisor.suggest_item, pending.hint)
+            # The model gets the transparent cutout flattened onto white as JPEG.
+            photo = await asyncio.to_thread(flatten_to_jpeg, flow.image, _AI_IMAGE_SIDE, 88)
+            suggestion = await asyncio.to_thread(self.advisor.suggest_item, photo, "image/jpeg")
         except ProcessingError as exc:
             await _edit_status(status, render(self.texts.ai_failed, error=exc))
-            pending.stage = "name"
-            await self._ask(
-                context, message.chat_id, self.texts.add_name_prompt, pending,
-                reply_to=message.message_id,
-            )
+            await self._fallback_to_name(context, chat_id, flow, reply_to=reply_to)
             return
         except Exception:
-            LOG.exception("Unexpected AI failure for chat %s", message.chat_id)
+            LOG.exception("Unexpected AI failure for chat %s", chat_id)
             await _edit_status(status, self.texts.generic_error)
-            pending.stage = "name"
-            await self._ask(
-                context, message.chat_id, self.texts.add_name_prompt, pending,
-                reply_to=message.message_id,
-            )
+            await self._fallback_to_name(context, chat_id, flow, reply_to=reply_to)
             return
         await _delete_quietly(status)
 
-        pending.suggestion = suggestion
+        flow.suggestion = suggestion
         if not suggestion.title.strip():
-            pending.stage = "name"
-            await self._ask(
-                context, message.chat_id, self.texts.add_name_prompt, pending,
-                reply_to=message.message_id,
-            )
+            await self._fallback_to_name(context, chat_id, flow, reply_to=reply_to)
             return
-        pending.stage = "suggest"
+        flow.stage = "suggest"
         await self._ask(
             context,
-            message.chat_id,
+            chat_id,
             self._suggestion_text(suggestion),
-            pending,
-            reply_to=message.message_id,
+            flow,
+            reply_to=reply_to,
             parse_mode=ParseMode.HTML,
             reply_markup=self._suggestion_keyboard(suggestion),
         )
@@ -584,6 +612,9 @@ class InventoryHandlers:
         *,
         reply_to: int | None = None,
     ) -> None:
+        if flow.image is None and flow.no_image:
+            await self._after_image(context, chat_id, flow, reply_to=reply_to)
+            return
         if flow.image is None and flow.preloaded is not None:
             if not await self._store_image(
                 context, chat_id, flow, flow.preloaded, reply_to=reply_to
@@ -719,6 +750,11 @@ class InventoryHandlers:
             ):
                 return
             await self._drop_prompts(context, message.chat_id, pending)
+            if pending.ai_requested:
+                await self._request_suggestion(
+                    context, message.chat_id, pending, reply_to=message.message_id
+                )
+                return
             await self._after_image(context, message.chat_id, pending, reply_to=message.message_id)
             return
 
@@ -937,6 +973,7 @@ class InventoryHandlers:
         await _delete_quietly(status)
         flow.image = result.data
         flow.mime = result.media_type
+        flow.no_image = False
         return True
 
     async def _finish_add(
@@ -992,8 +1029,6 @@ class InventoryHandlers:
         if isinstance(pending, _AddFlow):
             if pending.stage in {"name", "suggest"}:
                 await self._take_name(message, context, pending)
-            elif pending.stage == "hint":
-                await self._take_hint(message, context, pending)
             elif pending.stage == "brand":
                 await self._take_brand(message, context, pending)
             elif pending.stage == "image":
